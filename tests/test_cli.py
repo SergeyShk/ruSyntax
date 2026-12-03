@@ -163,33 +163,39 @@ def test_conllu_untagged(parser):
     assert out.splitlines()[1].split("\t")[2:4] == ["мы", "PRON"]
 
 
-def test_conllu_errors(tmp_path):
+def test_conllu_errors(tmp_path, parser):
+    # Предложение, которое не прочитать, выводится как есть, следующие и остальные файлы разобраны
+    parsed = call("-i", "conllu", data=TAGGED.encode())[1]
+    bad = WORD + "\n2\tстали\n\n"
     path = tmp_path / "broken.conllu"
-    path.write_text(TAGGED + WORD + "\n2\tстали\n\n" + TAGGED, encoding="utf-8")
+    path.write_text(TAGGED + bad + TAGGED, encoding="utf-8")
     code, out, err = call("-iconllu", str(path), str(path))
-    assert code == 1
-    # Предложения до ошибки разобраны, остальные файлы тоже
-    assert out.count("# sent_id = a\n") == 2
+    assert (code, out) == (1, (parsed + bad + parsed) * 2)
     message = f"rusyntax: {path}: строка 8: нужно 10 столбцов через табуляцию, а не 2\n"
     assert err == message * 2
-    mixed = TAGGED + WORD.replace("\t_\t_\t_\t_\t_", "\t_\tPRON\t_\t_\t_") + "\n" + WORD + "\n\n"
-    code, out, err = call("-i", "conllu", data=mixed.encode())
-    assert (code, out.count("# sent_id = a\n")) == (1, 1)
+    mixed = WORD.replace("\t_\t_\t_\t_\t_", "\t_\tPRON\t_\t_\t_") + "\n" + WORD + "\n\n"
+    code, out, err = call("-i", "conllu", data=(TAGGED + mixed + TAGGED).encode())
+    assert (code, out) == (1, parsed + mixed + parsed)
     assert err == (
         "rusyntax: -: строка 8: у слова нет части речи, а у других слов предложения она есть\n"
     )
-    code, _, err = call("-i", "conllu", data=TAGGED.replace("VERB", "verb").encode())
-    assert code == 1
+    code, out, err = call("-i", "conllu", data=TAGGED.replace("VERB", "verb").encode())
+    assert (code, out) == (1, TAGGED.replace("VERB", "verb"))
     assert err.startswith("rusyntax: -: строка 4: неизвестная часть речи 'verb': ожидается")
     # Из двух ошибок предложения сообщается первая по строкам
-    broken = "1\tМама\t_\tNOUN\t_\t_\tz\t_\t_\t_\n2\tспит\t_\tverb\t_\t_\t_\t_\t_\t_\n\n"
-    assert (
-        call("-i", "conllu", data=broken.encode())[2]
-        == 'rusyntax: -: строка 1: неверная вершина "z"\n'
+    broken = "x\tМама\t_\tNOUN\t_\t_\t_\t_\t_\t_\n2\tспит\t_\tverb\t_\t_\t_\t_\t_\t_\n\n"
+    assert call("-i", "conllu", data=broken.encode())[2] == (
+        'rusyntax: -: строка 1: ожидается слово 1, а не "x"\n'
     )
-    assert call("-i", "conllu", data=broken.replace("verb", "VERB").encode())[2] == (
-        'rusyntax: -: строка 1: неверная вершина "z"\n'
-    )
+
+
+def test_conllu_old_relations(parser):
+    # Прежние HEAD и DEPREL заменяет разбор: их значения не проверяются
+    parsed = call("-i", "conllu", data=TAGGED.encode())[1]
+    lines = TAGGED.split("\n")
+    lines[2] = lines[2].replace("\t_\t_\t_\t_", "\tz\tчто угодно\t_\t_")
+    lines[3] = lines[3].replace("\t_\t_\t_\t_", "\t7\troot\t_\t_")
+    assert call("-i", "conllu", data="\n".join(lines).encode()) == (0, parsed, "")
 
 
 @pytest.mark.parametrize(
@@ -197,7 +203,6 @@ def test_conllu_errors(tmp_path):
     [
         (WORD.replace("1\t", "x\t", 1) + "\n", 'строка 1: ожидается слово 1, а не "x"'),
         (WORD.replace("1\t", "1.x\t", 1) + "\n", 'строка 1: неверный номер слова "1.x"'),
-        ("1\tМы\t_\t_\t_\t_\tz\t_\t_\t_\n", 'строка 1: неверная вершина "z"'),
         (
             "1-2" + WORD[1:] + "\n" + WORD + "\n",
             "строка 1: у многословного токена нет всех его слов",
