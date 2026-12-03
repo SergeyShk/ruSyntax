@@ -38,7 +38,7 @@ classifiers = [
     "Typing :: Typed",
     "Natural Language :: Russian",
 ]
-dependencies = ["anyseg>=0.5,<0.6", "rumorph>=0.7,<0.8"]
+dependencies = ["anyseg>=0.6.0.dev7,<0.7", "rumorph>=0.8,<0.9"]
 
 [project.scripts]
 rusyntax = "rusyntax.__main__:main"
@@ -64,6 +64,15 @@ cache-keys = [
     { file = "crates/**/*" },
     { file = "data/ru-syntax.bin" },
 ]
+
+# anySeg 0.6 до выпуска - dev-версией с TestPyPI
+[[tool.uv.index]]
+name = "testpypi"
+url = "https://test.pypi.org/simple/"
+explicit = true
+
+[tool.uv.sources]
+anyseg = { index = "testpypi" }
 
 [tool.uv.dependency-groups]
 # Новые pymdown-extensions требуют Python 3.11.5: иначе lock держит две версии и dependabot их не обновляет
