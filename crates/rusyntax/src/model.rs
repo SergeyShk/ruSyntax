@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use crate::Error;
+use crate::form::normalize;
 use crate::format::{self, Entries, invalid};
 use crate::kernels::{BATCH, Lstm, Matrix, Tiled, bilstm, bilstm_many, dot};
 use crate::tree;
@@ -427,16 +428,6 @@ fn best_label(row: &[f32], skip: Option<usize>) -> usize {
     best.or(skip).unwrap_or(0)
 }
 
-/// Форма для словаря модели: строчные буквы, «ё» как «е»
-fn normalize(form: &str) -> String {
-    let lower = form.to_lowercase();
-    if lower.contains('ё') {
-        lower.replace('ё', "е")
-    } else {
-        lower
-    }
-}
-
 /// Ключи окончаний `k:окончание` длиной `k` = 1..=4 у формы с меткой начала «^» (у коротких форм - вся
 /// форма с меткой) по очереди в буфере `key`: `each(k - 1, ключ)`
 fn suffix_keys(normal: &str, key: &mut String, mut each: impl FnMut(usize, &str)) {
@@ -511,12 +502,6 @@ mod tests {
         assert_eq!(best_label(&row, None), 1);
         assert_eq!(best_label(&row, Some(1)), 2);
         assert_eq!(best_label(&[5.0], Some(0)), 0);
-    }
-
-    #[test]
-    fn normalize_lowercases_and_drops_yo() {
-        assert_eq!(normalize("ЁЛКА"), "елка");
-        assert_eq!(normalize("Её"), "ее");
     }
 
     #[test]
