@@ -153,6 +153,12 @@ def test_probs_type(parser):
         with pytest.raises(TypeError, match="Параметр probs должен быть bool"):
             parser.parse_many([(WORDS, UPOS, FEATS)], probs=value)
     assert parser.parse(WORDS, UPOS, FEATS, probs=False) == parser.parse(WORDS, UPOS, FEATS)
+    document = parser.parse_text("Мама мыла раму.")
+    for value in (1, "yes"):
+        with pytest.raises(TypeError, match="Параметр probs должен быть bool"):
+            parser.annotate(document, probs=value)
+        with pytest.raises(TypeError, match="Параметр probs должен быть bool"):
+            parser.parse_text("Мама мыла раму.", probs=value)
 
 
 def test_parse_many_matches_parse(parser):
@@ -351,6 +357,27 @@ def test_annotate_index_kinds(parser):
             parser.annotate(document)
 
 
+def test_annotate_probs(parser):
+    # Вероятности слов документа - те же, что у parse_many по его предложениям
+    document = Segmenter("ru").segment("Мама мыла раму. Спасибо!")
+    Analyzer().annotate(document)
+    assert parser.annotate(document) is None
+    probs = parser.annotate(document, probs=True)
+    assert document.column("head") == [2, 0, 2, 2, 0, 1]
+    sentences = [
+        (
+            [word.form for word in sentence.words],
+            [word.upos for word in sentence.words],
+            [word.feats for word in sentence.words],
+        )
+        for sentence in document.sentences
+    ]
+    scored = parser.parse_many(sentences, probs=True)
+    assert probs == [(head, deprel) for sentence in scored for _, _, head, deprel in sentence]
+    assert all(isinstance(value, float) for pair in probs for value in pair)
+    assert parser.annotate(Segmenter("ru").segment(""), probs=True) == []
+
+
 def test_parse_text(parser):
     document = parser.parse_text("Мама мыла раму.")
     assert isinstance(document, Document)
@@ -362,6 +389,10 @@ def test_parse_text(parser):
     ]
     with pytest.raises(TypeError, match="Текст должен быть строкой, а не bytes"):
         parser.parse_text(b"text")
+    scored, probs = parser.parse_text("Мама мыла раму.", probs=True)
+    assert scored.to_conllu() == document.to_conllu()
+    assert probs == parser.annotate(document, probs=True)
+    assert parser.parse_text("Мама мыла раму.", probs=False).to_conllu() == document.to_conllu()
 
 
 def test_marked_text_parses_as_plain(parser):
