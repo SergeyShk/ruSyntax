@@ -4,7 +4,7 @@ The package model is built into the extension module: no weights file is needed,
 
 ## Architecture { #architecture }
 
-- **Word input** - the form (the 20 thousand most frequent forms of the training data; lowercase, «ё» as «е»; other forms are unknown), the endings of 1 to 4 letters with a word-start mark, and the UD part of speech and features from ruMorph.
+- **Word input** - the form (the 20 thousand most frequent forms of the training data; in plain writing, as ruMorph reads it - without stress marks and invisible characters; lowercase, «ё» as «е»; other forms are unknown), the endings of 1 to 4 letters with a word-start mark, and the UD part of speech and features from ruMorph.
 - **Encoder** - a bidirectional LSTM, two layers of 128 per direction: every word sees the whole sentence.
 - **Heads** - a biaffine score of every pair «word - head candidate» and the tree with the highest sum of scores and one root (the Chu - Liu - Edmonds algorithm), so non-projective trees are possible too.
 - **Relations** - a linear score of the pair «dependent - head» over 53 UD relations with subtypes.

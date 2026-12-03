@@ -344,6 +344,19 @@ def test_parse_text(parser):
         parser.parse_text(b"text")
 
 
+def test_marked_text_parses_as_plain(parser):
+    # Знаки ударения, разложенная «й» (NFD), мягкий перенос и латинская «c» - та же форма для модели
+    plain = "Мой дядя самых честных правил, когда не в шутку занемог, он уважать себя заставил."
+    marked = (
+        "Мои\N{COMBINING BREVE} дя\N{COMBINING ACUTE ACCENT}дя самых че\N{SOFT HYPHEN}стных"
+        " пра\N{COMBINING ACUTE ACCENT}вил, когда не в шутку занемог, он уважать cебя заставил."
+    )
+    parses = [
+        [(w.head, w.deprel) for w in parser.parse_text(text).words] for text in (plain, marked)
+    ]
+    assert parses[0] == parses[1]
+
+
 def test_parse_text_with_own_tools(parser):
     text = "Звонил прапорщ. Петров."
     assert len(parser.parse_text(text).sentences) == 2

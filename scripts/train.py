@@ -16,7 +16,7 @@
     train Taiga, GSD и Poetry, и на Taiga и Poetry ее теги заметно чище, чем на новом тексте: у
     неоднозначного слова train этих трибанков с вероятностью `NOISE` берется следующий разбор
     с другими тегами, так что точность тегов train близка к dev. Модель: вход слова - форма (20 тыс. самых
-    частых, строчные, «ё» как «е»), окончания длиной 1-4 с меткой начала, UPOS и сумма
+    частых, `norm`), окончания длиной 1-4 с меткой начала, UPOS и сумма
     вложений первых 12 пар признаков; BiLSTM 2×128; вершина - биаффинная оценка и дерево
     Чу - Лю - Эдмондса с одним корнем, связь - линейная оценка пары «зависимое - вершина».
     Точка обучения выбирается по среднему LAS dev Taiga и GSD. Веса квантуются в int8
@@ -30,11 +30,13 @@
 """
 
 import argparse
+import functools
 import json
 import platform
 import random
 import struct
 import time
+import unicodedata
 import zlib
 from collections import Counter
 from collections.abc import Iterator
@@ -163,9 +165,10 @@ def load(
     return out
 
 
+@functools.cache
 def norm(form: str) -> str:
     """
-    Форма для словаря модели: строчные буквы, «ё» как «е» (как в ядре)
+    Форма для словаря модели: обычная запись слова (`plain`), строчные буквы, «ё» как «е» (как в ядре)
 
     Аргументы:
         form (str): Форма слова
@@ -173,7 +176,209 @@ def norm(form: str) -> str:
     Вывод:
         str: Нормализованная форма
     """
-    return form.lower().replace("ё", "е")
+    return (plain(form) or form).lower().replace("ё", "е")
+
+
+# Латинские буквы, которые пишутся как кириллические, и их кириллические двойники
+LATIN_TWINS = "aceopxyABCEHKMOPTXY"
+CYRILLIC_TWINS = "асеорхуАВСЕНКМОРТХУ"
+# Латинские гласные-двойники с ударением и «ë»: основа и знак
+MARKED = {
+    "á": "a\u0301",
+    "à": "a\u0300",
+    "é": "e\u0301",
+    "è": "e\u0300",
+    "ó": "o\u0301",
+    "ò": "o\u0300",
+    "ý": "y\u0301",
+    "ỳ": "y\u0300",
+    "ë": "e\u0308",
+    "Á": "A\u0301",
+    "À": "A\u0300",
+    "É": "E\u0301",
+    "È": "E\u0300",
+    "Ó": "O\u0301",
+    "Ò": "O\u0300",
+    "Ý": "Y\u0301",
+    "Ỳ": "Y\u0300",
+    "Ë": "E\u0308",
+}
+# Символы форматирования (Cf), которые убираются из слова; соединитель и теги эмодзи - отдельно
+INVISIBLE = (
+    (0xAD, 0xAD),
+    (0x600, 0x605),
+    (0x61C, 0x61C),
+    (0x6DD, 0x6DD),
+    (0x70F, 0x70F),
+    (0x890, 0x891),
+    (0x8E2, 0x8E2),
+    (0x180E, 0x180E),
+    (0x200B, 0x200C),
+    (0x200E, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x2064),
+    (0x2066, 0x206F),
+    (0xFEFF, 0xFEFF),
+    (0xFFF9, 0xFFFB),
+    (0x110BD, 0x110BD),
+    (0x110CD, 0x110CD),
+    (0x13430, 0x1343F),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0001, 0xE0001),
+)
+# Пробельные управляющие символы (`char::is_whitespace` Rust): остаются в слове
+CONTROL_SPACES = "\t\n\x0b\x0c\r\x85"
+
+
+def cyrillic(c: str) -> bool:
+    """Буква русского алфавита"""
+    return "а" <= c <= "я" or "А" <= c <= "Я" or c in "ёЁ"
+
+
+def plain(word: str) -> str | None:
+    """
+    Слово в обычной записи, как у ruMorph и в ядре: без невидимых символов, знаков ударения
+    после кириллической буквы, с составленными «й» и «ё» (NFD), обычным дефисом и буквами-двойниками
+    письменности отрезка («cтали» - «стали», «ХХI» - «XXI»); латинская гласная с ударением в отрезке
+    с кириллицей - кириллическая без него
+
+    Аргументы:
+        word (str): Слово
+
+    Вывод:
+        str | None: Слово в обычной записи или None, если менять нечего
+    """
+    if all(" " <= c <= "~" for c in word) or all(
+        cyrillic(c) or " " <= c <= "@" or "[" <= c <= "`" or "{" <= c <= "~" for c in word
+    ):
+        return None
+    visible = visible_part(word)
+    current = visible or word
+    decomposed = decomposed_diacritics(current)
+    current = decomposed or current
+    unified = unified_script(current)
+    normal = normalized_marks(unified or current) or unified or decomposed or visible
+    if normal is None:
+        return None
+    if decomposed is not None:
+        composed = {value: key for key, value in MARKED.items()}
+        out, i = [], 0
+        while i < len(normal):
+            pair = normal[i : i + 2]
+            out.append(composed.get(pair, normal[i]))
+            i += 2 if pair in composed else 1
+        normal = "".join(out)
+    return normal if normal != word else None
+
+
+def visible_part(word: str) -> str | None:
+    """Слово без невидимых символов или None, если убирать нечего или видимых не останется"""
+    alphanumeric = any(c.isalnum() for c in word)
+
+    def hidden(c: str) -> bool:
+        code = ord(c)
+        return (
+            (unicodedata.category(c) == "Cc" and c not in CONTROL_SPACES)
+            or any(start <= code <= end for start, end in INVISIBLE)
+            or (alphanumeric and (code == 0x200D or 0xE0020 <= code <= 0xE007F))
+        )
+
+    if not any(map(hidden, word)):
+        return None
+    visible = "".join(c for c in word if not hidden(c))
+    return visible if any(not c.isspace() for c in visible) else None
+
+
+def decomposed_diacritics(word: str) -> str | None:
+    """Латинские гласные `MARKED` в отрезках букв с кириллицей - основа и знак; None, если нечего"""
+    if not any(c in MARKED for c in word):
+        return None
+    runs, start = [], 0
+    for i, c in enumerate(word):
+        if not c.isalpha():
+            runs.append(word[start : i + 1])
+            start = i + 1
+    runs.append(word[start:])
+    normal = "".join(
+        "".join(MARKED.get(c, c) for c in run) if any(map(cyrillic, run)) else run for run in runs
+    )
+    return normal if normal != word else None
+
+
+def unified_script(word: str) -> str | None:
+    """Буквы-двойники в отрезке букв - письменностью отрезка; None, если менять нечего"""
+    if word.isascii() or not any(c.isascii() and c.isalpha() for c in word):
+        return None
+
+    def latin(c: str) -> bool:
+        return c.isascii() and c.isalpha()
+
+    def cyrillic_run(c: str) -> bool:
+        return cyrillic(c) or c in "ѐѝЀЍ"
+
+    def twin(c: str, source: str, target: str) -> str | None:
+        return target[source.index(c)] if c in source else None
+
+    out, changed, at = [], False, 0
+    while at < len(word):
+        start = at
+        while at < len(word) and (word[at].isalpha() or "\u0300" <= word[at] <= "\u036f"):
+            at += 1
+        run = word[start:at]
+        twins = LATIN_TWINS + CYRILLIC_TWINS
+        latin_own = sum(latin(c) and c not in twins for c in run)
+        cyrillic_own = sum(cyrillic_run(c) and c not in twins for c in run)
+        latin_all = latin_own + sum(latin(c) and c in twins for c in run)
+        cyrillic_all = cyrillic_own + sum(cyrillic_run(c) and c in twins for c in run)
+        to_cyrillic = {
+            (True, True): None,
+            (True, False): False,
+            (False, True): True,
+            (False, False): cyrillic_all >= latin_all,
+        }[latin_own > 0, cyrillic_own > 0]
+        unified = None
+        if to_cyrillic is not None and latin_all > 0 and cyrillic_all > 0:
+            letters = [
+                twin(c, LATIN_TWINS, CYRILLIC_TWINS)
+                if to_cyrillic and latin(c)
+                else twin(c, CYRILLIC_TWINS, LATIN_TWINS)
+                if not to_cyrillic and cyrillic(c)
+                else c
+                for c in run
+            ]
+            unified = None if None in letters else "".join(letters)
+        out.append(run if unified is None else unified)
+        changed |= unified is not None
+        if at < len(word):
+            out.append(word[at])
+            at += 1
+    return "".join(out) if changed else None
+
+
+def normalized_marks(word: str) -> str | None:
+    """Составленные «й» и «ё», обычный дефис, «ѐ» и «ѝ» без ударения, без знаков ударения после
+    кириллической буквы; None, если менять нечего"""
+    replaced = {"\u2010": "-", "\u2011": "-", "ѐ": "е", "ѝ": "и", "Ѐ": "Е", "Ѝ": "И"}
+    composed = {
+        ("и", "\u0306"): "й",
+        ("И", "\u0306"): "Й",
+        ("е", "\u0308"): "ё",
+        ("Е", "\u0308"): "Ё",
+    }
+    if not any(c in "\u0306\u0308\u0300\u0301" or c in replaced for c in word):
+        return None
+    out: list[str] = []
+    for c in word:
+        last = out[-1] if out else None
+        if (last, c) in composed:
+            out[-1] = composed[last, c]
+        elif c in replaced:
+            out.append(replaced[c])
+        elif not (c in "\u0300\u0301" and last is not None and cyrillic(last)):
+            out.append(c)
+    normal = "".join(out)
+    return normal if normal != word else None
 
 
 def suffixes(form: str) -> list[str]:
