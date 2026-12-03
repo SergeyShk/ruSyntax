@@ -560,7 +560,7 @@ def _join(blocks: list[Block]) -> str:
 def _unparsed(line: str) -> str:
     """Строка слова без HEAD и DEPREL; другие строки - как есть"""
     fields = line.split("\t")
-    if len(fields) != 10 or line.startswith("#"):
+    if len(fields) != 10 or not fields[0].isdigit():
         return line
     fields[6] = fields[7] = "_"
     return "\t".join(fields)

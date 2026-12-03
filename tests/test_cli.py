@@ -182,6 +182,14 @@ def test_conllu_errors(tmp_path, parser):
     code, out, err = call("-i", "conllu", data=TAGGED.replace("VERB", "verb").encode())
     assert (code, out) == (1, TAGGED.replace("VERB", "verb"))
     assert err.startswith("rusyntax: -: строка 4: неизвестная часть речи 'verb': ожидается")
+    # Неверное предложение с частями речи среди таких же: до и после него - разбор
+    wrong = TAGGED.replace("3\tраму", "4\tраму")
+    data = TAGGED + wrong + wrong + TAGGED + wrong + TAGGED
+    code, out, err = call("-i", "conllu", data=data.encode())
+    assert (code, out) == (1, parsed + wrong + wrong + parsed + wrong + parsed)
+    assert err == "".join(
+        f'rusyntax: -: строка {line}: ожидается слово 3, а не "4"\n' for line in (11, 17, 29)
+    )
     # Из двух ошибок предложения сообщается первая по строкам
     broken = "x\tМама\t_\tNOUN\t_\t_\t_\t_\t_\t_\n2\tспит\t_\tverb\t_\t_\t_\t_\t_\t_\n\n"
     assert call("-i", "conllu", data=broken.encode())[2] == (
