@@ -415,6 +415,110 @@ impl Parser {
         });
         PyList::new(py, items.collect::<PyResult<Vec<_>>>()?)
     }
+
+    /// Разбор документа (`annotate`): с `probs` - и вероятности вершины и типа связи слов
+    fn annotate_document<'py>(
+        &self,
+        py: Python<'py>,
+        document: &Bound<'py, PyAny>,
+        probs: bool,
+    ) -> PyResult<Option<Bound<'py, PyList>>> {
+        if document.is_instance_of::<PyString>() {
+            return Err(PyTypeError::new_err(
+                "Ожидается документ anySeg, а не строка: текст разбирает parse_text",
+            ));
+        }
+        if !document.hasattr(intern!(py, "column"))?
+            || !document.hasattr(intern!(py, "set_columns"))?
+        {
+            return Err(type_error(
+                "Ожидается документ anySeg или объект с column, sentences и set_columns",
+                document,
+            ));
+        }
+        let column = |name: &str| document.call_method1(intern!(py, "column"), (name,));
+        let forms = strings(&column("form")?, "form", None)?;
+        // Столбец читается один раз: column может вернуть генератор
+        let upos = strings(&column("upos")?, "upos", Some(""))?;
+        if upos.iter().any(|tag| tag.is_empty() || tag == "_") {
+            return Err(PyValueError::new_err(
+                "У слов документа нет частей речи: сначала разберите его морфологически, \
+                 например rumorph.Analyzer().annotate(document)",
+            ));
+        }
+        check_upos(&upos, None)?;
+        let feats = feats(&column("feats")?)?;
+        if upos.len() != forms.len() || feats.len() != forms.len() {
+            return Err(PyValueError::new_err(format!(
+                "Столбцы документа разной длины: form {}, upos {}, feats {}",
+                forms.len(),
+                upos.len(),
+                feats.len()
+            )));
+        }
+        // Предложения идут подряд и покрывают все слова
+        let unordered =
+            || PyValueError::new_err("предложения документа не идут подряд по всем его словам");
+        let mut sentences = Vec::new();
+        let mut next = 0;
+        let all = document.getattr(intern!(py, "sentences"))?;
+        let all = (all.try_iter())
+            .map_err(|_| type_error("Предложения документа должны быть набором", &all))?;
+        for sentence in all {
+            let words = sentence?.getattr(intern!(py, "words"))?;
+            let words = words
+                .try_iter()
+                .map_err(|_| type_error("Слова предложения должны быть набором", &words))?;
+            let (mut start, mut count) = (next, 0);
+            for word in words {
+                if count == 0 {
+                    let index = word?.getattr(intern!(py, "index"))?;
+                    // Целое вне диапазона - номер за пределами документа, а не ошибка типа
+                    start = match index.extract::<isize>() {
+                        Ok(index) => usize::try_from(index).map_err(|_| unordered())?,
+                        Err(err) if err.is_instance_of::<PyOverflowError>(py) => {
+                            return Err(unordered());
+                        }
+                        Err(_) => {
+                            return Err(type_error("Номер слова должен быть целым числом", &index));
+                        }
+                    };
+                }
+                count += 1;
+            }
+            if start != next || start + count > forms.len() {
+                return Err(unordered());
+            }
+            let range = start..start + count;
+            sentences.push((
+                forms[range.clone()].to_vec(),
+                upos[range.clone()].to_vec(),
+                feats[range].to_vec(),
+            ));
+            next = start + count;
+        }
+        if next != forms.len() {
+            return Err(unordered());
+        }
+        let (mut heads, mut deprels, mut found) = (Vec::new(), Vec::new(), Vec::new());
+        for relations in parse_all(py, &self.parser, &sentences)? {
+            for relation in relations {
+                heads.push(relation.head);
+                deprels.push(self.relations[relation.label].clone_ref(py));
+                if probs {
+                    found.push((
+                        f64::from(relation.head_prob),
+                        f64::from(relation.deprel_prob),
+                    ));
+                }
+            }
+        }
+        let columns = PyDict::new(py);
+        columns.set_item("head", heads)?;
+        columns.set_item("deprel", deprels)?;
+        document.call_method(intern!(py, "set_columns"), (), Some(&columns))?;
+        probs.then(|| PyList::new(py, found)).transpose()
+    }
 }
 
 #[pymethods]
@@ -642,12 +746,17 @@ impl Parser {
     ///
     /// Аргументы:
     ///     document (anyseg.Document): Документ
+    ///     probs (bool): Вернуть вероятности вершины и типа связи по модели, как у parse
+    ///
+    /// Вывод:
+    ///     list[tuple[float, float]] | None: С probs - вероятности вершины и типа связи каждого
+    ///         слова документа по порядку, иначе None
     ///
     /// Исключения:
     ///     ValueError: Если у слова нет части речи, часть речи не из 17 частей речи UD или
     ///         предложения документа не идут подряд по всем его словам
-    ///     TypeError: Если это не документ, столбцы документа не строки или номер слова
-    ///         не целое число
+    ///     TypeError: Если это не документ, столбцы документа не строки, номер слова
+    ///         не целое число или probs не bool
     ///
     /// Пример использования:
     ///     >>> from anyseg import Segmenter
@@ -657,96 +766,20 @@ impl Parser {
     ///     >>> Parser().annotate(document)
     ///     >>> [(word.form, word.head, word.deprel) for word in document.words]
     ///     [('Мама', 2, 'nsubj'), ('мыла', 0, 'root'), ('раму', 2, 'obj'), ('.', 2, 'punct')]
-    fn annotate(&self, py: Python<'_>, document: &Bound<'_, PyAny>) -> PyResult<()> {
-        if document.is_instance_of::<PyString>() {
-            return Err(PyTypeError::new_err(
-                "Ожидается документ anySeg, а не строка: текст разбирает parse_text",
-            ));
-        }
-        if !document.hasattr(intern!(py, "column"))?
-            || !document.hasattr(intern!(py, "set_columns"))?
-        {
-            return Err(type_error(
-                "Ожидается документ anySeg или объект с column, sentences и set_columns",
-                document,
-            ));
-        }
-        let column = |name: &str| document.call_method1(intern!(py, "column"), (name,));
-        let forms = strings(&column("form")?, "form", None)?;
-        // Столбец читается один раз: column может вернуть генератор
-        let upos = strings(&column("upos")?, "upos", Some(""))?;
-        if upos.iter().any(|tag| tag.is_empty() || tag == "_") {
-            return Err(PyValueError::new_err(
-                "У слов документа нет частей речи: сначала разберите его морфологически, \
-                 например rumorph.Analyzer().annotate(document)",
-            ));
-        }
-        check_upos(&upos, None)?;
-        let feats = feats(&column("feats")?)?;
-        if upos.len() != forms.len() || feats.len() != forms.len() {
-            return Err(PyValueError::new_err(format!(
-                "Столбцы документа разной длины: form {}, upos {}, feats {}",
-                forms.len(),
-                upos.len(),
-                feats.len()
-            )));
-        }
-        // Предложения идут подряд и покрывают все слова
-        let unordered =
-            || PyValueError::new_err("предложения документа не идут подряд по всем его словам");
-        let mut sentences = Vec::new();
-        let mut next = 0;
-        let all = document.getattr(intern!(py, "sentences"))?;
-        let all = (all.try_iter())
-            .map_err(|_| type_error("Предложения документа должны быть набором", &all))?;
-        for sentence in all {
-            let words = sentence?.getattr(intern!(py, "words"))?;
-            let words = words
-                .try_iter()
-                .map_err(|_| type_error("Слова предложения должны быть набором", &words))?;
-            let (mut start, mut count) = (next, 0);
-            for word in words {
-                if count == 0 {
-                    let index = word?.getattr(intern!(py, "index"))?;
-                    // Целое вне диапазона - номер за пределами документа, а не ошибка типа
-                    start = match index.extract::<isize>() {
-                        Ok(index) => usize::try_from(index).map_err(|_| unordered())?,
-                        Err(err) if err.is_instance_of::<PyOverflowError>(py) => {
-                            return Err(unordered());
-                        }
-                        Err(_) => {
-                            return Err(type_error("Номер слова должен быть целым числом", &index));
-                        }
-                    };
-                }
-                count += 1;
-            }
-            if start != next || start + count > forms.len() {
-                return Err(unordered());
-            }
-            let range = start..start + count;
-            sentences.push((
-                forms[range.clone()].to_vec(),
-                upos[range.clone()].to_vec(),
-                feats[range].to_vec(),
-            ));
-            next = start + count;
-        }
-        if next != forms.len() {
-            return Err(unordered());
-        }
-        let (mut heads, mut deprels) = (Vec::new(), Vec::new());
-        for relations in parse_all(py, &self.parser, &sentences)? {
-            for relation in relations {
-                heads.push(relation.head);
-                deprels.push(self.relations[relation.label].clone_ref(py));
-            }
-        }
-        let columns = PyDict::new(py);
-        columns.set_item("head", heads)?;
-        columns.set_item("deprel", deprels)?;
-        document.call_method(intern!(py, "set_columns"), (), Some(&columns))?;
-        Ok(())
+    ///     >>> [round(head, 2) for head, _ in Parser().annotate(document, probs=True)]
+    ///     [1.0, 1.0, 1.0, 1.0]
+    #[pyo3(
+        signature = (document, *, probs = None),
+        text_signature = "($self, document, *, probs=False)"
+    )]
+    fn annotate<'py>(
+        &self,
+        py: Python<'py>,
+        document: &Bound<'py, PyAny>,
+        probs: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Option<Bound<'py, PyList>>> {
+        let probs = flag(probs, "probs")?;
+        self.annotate_document(py, document, probs)
     }
 
     /// Разбор текста
@@ -764,27 +797,37 @@ impl Parser {
     ///         None - Segmenter("ru")
     ///     analyzer (rumorph.Analyzer | None): Морфологический анализатор ruMorph или объект
     ///         с методом annotate; None - Analyzer()
+    ///     probs (bool): Вернуть и вероятности вершины и типа связи слов, как у annotate
     ///
     /// Вывод:
-    ///     anyseg.Document: Документ со столбцами lemma, upos, feats, head и deprel
+    ///     anyseg.Document | tuple[anyseg.Document, list[tuple[float, float]]]: Документ
+    ///         со столбцами lemma, upos, feats, head и deprel; с probs - и вероятности
     ///
     /// Исключения:
     ///     TypeError: Если текст не строка, у сегментатора нет segment, segment вернул не
-    ///         документ или у анализатора нет annotate
+    ///         документ, у анализатора нет annotate или probs не bool
     ///     ValueError: Если анализатор не поставил словам части речи
     ///
     /// Пример использования:
     ///     >>> document = Parser().parse_text("Мама мыла раму.")
     ///     >>> [(word.form, word.upos, word.head, word.deprel) for word in document.words]
     ///     [('Мама', 'NOUN', 2, 'nsubj'), ('мыла', 'VERB', 0, 'root'), ('раму', 'NOUN', 2, 'obj'), ('.', 'PUNCT', 2, 'punct')]
-    #[pyo3(signature = (text, *, segmenter = None, analyzer = None))]
+    ///     >>> document, probs = Parser().parse_text("Мама мыла раму.", probs=True)
+    ///     >>> len(probs) == len(document.words)
+    ///     True
+    #[pyo3(
+        signature = (text, *, segmenter = None, analyzer = None, probs = None),
+        text_signature = "($self, text, *, segmenter=None, analyzer=None, probs=False)"
+    )]
     fn parse_text<'py>(
         &self,
         py: Python<'py>,
         text: &Bound<'py, PyAny>,
         segmenter: Option<Bound<'py, PyAny>>,
         analyzer: Option<Bound<'py, PyAny>>,
+        probs: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        let probs = flag(probs, "probs")?;
         if !text.is_instance_of::<PyString>() {
             return Err(type_error("Текст должен быть строкой", text));
         }
@@ -826,8 +869,10 @@ impl Parser {
             }
         }
         analyzer.call_method1(intern!(py, "annotate"), (&document,))?;
-        self.annotate(py, &document)?;
-        Ok(document)
+        match self.annotate_document(py, &document, probs)? {
+            Some(found) => (document, found).into_bound_py_any(py),
+            None => Ok(document),
+        }
     }
 }
 

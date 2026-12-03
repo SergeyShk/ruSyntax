@@ -52,18 +52,19 @@ Read-only properties:
 ### Parsing a text { #parse_text }
 
 ``` {.python .signature}
-parse_text(text, *, segmenter=None, analyzer=None)
+parse_text(text, *, segmenter=None, analyzer=None, probs=False)
 ```
 
-Splits the text into sentences and words with the [anySeg](https://github.com/SergeyShk/anySeg) segmenter, gives the words the lemma, part of speech and features of the [ruMorph](https://github.com/SergeyShk/ruMorph) morphological analyzer in context and finds the head and relation of every word. Returns an anySeg document (`anyseg.Document`) with the columns `lemma`, `upos`, `feats`, `head` and `deprel`: its words, sentences and CoNLL-U output are described in the [anySeg documentation](https://sergeyshk.github.io/anySeg/document/). The default segmenter and analyzer are created on the first call and reused afterwards; your own - a segmenter with your abbreviations or an analyzer with your words, for example - are passed as parameters. The parser does not change the sentence boundaries of anySeg.
+Splits the text into sentences and words with the [anySeg](https://github.com/SergeyShk/anySeg) segmenter, gives the words the lemma, part of speech and features of the [ruMorph](https://github.com/SergeyShk/ruMorph) morphological analyzer in context and finds the head and relation of every word. Returns an anySeg document (`anyseg.Document`) with the columns `lemma`, `upos`, `feats`, `head` and `deprel`: its words, sentences and CoNLL-U output are described in the [anySeg documentation](https://sergeyshk.github.io/anySeg/document/). The default segmenter and analyzer are created on the first call and reused afterwards; your own - a segmenter with your abbreviations or an analyzer with your words, for example - are passed as parameters. The parser does not change the sentence boundaries of anySeg. With `probs=True` it returns a pair: the document and the [probabilities](#probs) of its words, as `annotate` gives them.
 
 | Parameter | Type | Default | Description |
 | :-------- | :--- | :------ | :---------- |
 | `text` | `str` | | The text |
 | `segmenter` | `anyseg.Segmenter` | `None` | A segmenter or an object with the `segment` method; by default `Segmenter("ru")` |
 | `analyzer` | `rumorph.Analyzer` | `None` | A morphological analyzer or an object with the `annotate` method; by default `Analyzer()` |
+| `probs` | `bool` | `False` | Return the probabilities of the words too |
 
-Exceptions: `TypeError` - the text is not a string, the segmenter has no `segment` method, `segment` returned no document or the analyzer has no `annotate` method; `ValueError` - the analyzer gave the words no parts of speech.
+Exceptions: `TypeError` - the text is not a string, the segmenter has no `segment` method, `segment` returned no document, the analyzer has no `annotate` method or `probs` is not a bool; `ValueError` - the analyzer gave the words no parts of speech.
 
 === "Code"
 
@@ -106,15 +107,15 @@ An abbreviation the segmenter does not know splits the sentence; your own segmen
 ### Parsing a document { #annotate }
 
 ``` {.python .signature}
-annotate(document)
+annotate(document, *, probs=False)
 ```
 
-Fills the `head` and `deprel` columns of an anySeg document; the previous values are replaced. The parts of speech and features come from the `upos` and `feats` columns, so the document gets its morphology first - usually with `rumorph.Analyzer().annotate(document)`. The document is an `anyseg.Document` or an object with the same interface: `column(name)`, `sentences` (a sentence has `words`, a word has `index`) and `set_columns`. The enhanced graph (the `deps` column) and the empty nodes of a CoNLL-U document are not changed. Parsing runs without the GIL.
+Fills the `head` and `deprel` columns of an anySeg document; the previous values are replaced. The parts of speech and features come from the `upos` and `feats` columns, so the document gets its morphology first - usually with `rumorph.Analyzer().annotate(document)`. The document is an `anyseg.Document` or an object with the same interface: `column(name)`, `sentences` (a sentence has `words`, a word has `index`) and `set_columns`. The enhanced graph (the `deps` column) and the empty nodes of a CoNLL-U document are not changed. With `probs=True` it returns the [probabilities](#probs) of the head and relation of every word of the document in order - a list of pairs `(head_prob, deprel_prob)`, and `None` otherwise. Parsing runs without the GIL.
 
 Exceptions:
 
 - `ValueError` - a word has no part of speech, a part of speech is not one of the 17 UD parts of speech, or the sentences of the document do not follow each other over all its words;
-- `TypeError` - this is not a document (`parse_text` parses a text), the columns of the document are not strings, or a word number is not an integer.
+- `TypeError` - this is not a document (`parse_text` parses a text), the columns of the document are not strings, a word number is not an integer, or `probs` is not a bool.
 
 === "Code"
 
@@ -221,7 +222,7 @@ Exceptions: `ValueError` - a sentence is not three collections, their lengths di
 
 ## Probabilities { #probs }
 
-With `probs=True` every word has, besides its head and relation, two probabilities from the model: `head_prob` of the head among all the words of the sentence and the root (in a sentence longer than 1024 words, among the candidates of the [window](#tree) and the head given by building the tree), and `deprel_prob` of the relation given this head among the relations other than `root`; the `root` relation of the root and the `vocative` relation of a mention `@name` at the start of a sentence are set by the [rule](#tree), and their probability is 1. Their product is the probability that the relation is right as a whole. The probabilities tell reliable relations from doubtful ones: on dev Taiga, GSD and SynTagRus the head is right for 98-99 % of the words with `head_prob` from 0.99 (52-68 % of the words), and for about 40 % below 0.5 (3-8 % of the words). The probabilities are local - per word, not per tree - and slightly high: the mean `head_prob` is 2-5 points above the share of right heads, and their product 3-8 points above the share of right relations.
+With `probs=True` (`parse`, `parse_many`, `annotate`, `parse_text`, and `--probs` of the command) every word has, besides its head and relation, two probabilities from the model: `head_prob` of the head among all the words of the sentence and the root (in a sentence longer than 1024 words, among the candidates of the [window](#tree) and the head given by building the tree), and `deprel_prob` of the relation given this head among the relations other than `root`; the `root` relation of the root and the `vocative` relation of a mention `@name` at the start of a sentence are set by the [rule](#tree), and their probability is 1. Their product is the probability that the relation is right as a whole. The probabilities tell reliable relations from doubtful ones: on dev Taiga, GSD and SynTagRus the head is right for 98-99 % of the words with `head_prob` from 0.99 (52-68 % of the words), and for about 40 % below 0.5 (3-8 % of the words). The probabilities are local - per word, not per tree - and slightly high: the mean `head_prob` is 2-5 points above the share of right heads, and their product 3-8 points above the share of right relations.
 
 === "Code"
 
