@@ -705,11 +705,24 @@ def predict(
             for k, i in enumerate(idx):
                 n = int(lens[k])
                 heads[k, :n] = torch.tensor(tree(logp[k, :n, :n]))
-                # Упоминание в начале предложения - обращение к сказуемому, как в ядре
+                # Упоминание в начале предложения - обращение к сказуемому, как в ядре; корень -
+                # не упоминание, если в предложении есть слова, кроме знаков, символов и X
                 first = sentences[i][0][0]
-                if first.startswith("@") and len(first) > 1 and n > 2 and heads[k, 1] != 0:
+                mention = first.startswith("@") and len(first) > 1 and n > 2
+                besides = any(tag not in {"PUNCT", "SYM", "X"} for tag in sentences[i][1][1:])
+                banned = mention and besides and heads[k, 1] == 0 and "vocative" in vocab.relation
+                if banned:
+                    scores_k = logp[k, :n, :n].copy()
+                    scores_k[1, 0] = -np.inf
+                    heads[k, :n] = torch.tensor(tree(scores_k))
+                if mention and heads[k, 1] != 0:
                     roots = [j for j in range(2, n) if heads[k, j] == 0]
                     heads[k, 1] = roots[0] if roots else heads[k, 1]
+                    # Знаки и символы, которые висели на упоминании-корне, - нового корня
+                    if banned:
+                        for j in range(2, n):
+                            if heads[k, j] == 1 and sentences[i][1][j - 1] in {"PUNCT", "SYM"}:
+                                heads[k, j] = heads[k, 1]
                     mentions.append(k)
             labels = model.labels(rel_dep, rel_head, heads.to(device)).argmax(-1).cpu()
             if "vocative" in vocab.relation:

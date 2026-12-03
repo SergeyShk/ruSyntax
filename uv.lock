@@ -1203,7 +1203,7 @@ wheels = [
 
 [[package]]
 name = "rusyntax"
-version = "0.3.0.dev3"
+version = "0.3.0.dev4"
 source = { editable = "." }
 dependencies = [
     { name = "anyseg" },
