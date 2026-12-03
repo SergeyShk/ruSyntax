@@ -582,11 +582,14 @@ def _join(blocks: list[Block]) -> str:
 
 
 def _unparsed(line: str) -> str:
-    """Строка слова без HEAD и DEPREL; другие строки - как есть"""
+    """Строка слова без HEAD, DEPREL и вероятностей команды в MISC; другие строки - как есть"""
     fields = line.split("\t")
     if len(fields) != 10 or not fields[0].isdigit():
         return line
     fields[6] = fields[7] = "_"
+    misc = fields[9].split("|")
+    own = ("HeadProb=", "DeprelProb=")
+    fields[9] = "|".join(value for value in misc if not value.startswith(own)) or "_"
     return "\t".join(fields)
 
 

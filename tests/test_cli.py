@@ -416,6 +416,13 @@ def test_probs(parser):
     plain, probs = without_probs(out.replace(bad, ""))
     assert (code, plain) == (1, call("-i", "conllu", data=(TAGGED * 2).encode())[1])
     assert bad in out and len(probs) == 6
+    # Повторный разбор вывода заменяет вероятности, как вершины и связи, а без --probs убирает их
+    probs_out = call("--probs", data=TEXT.encode())[1]
+    assert call("-i", "conllu", "--probs", data=probs_out.encode()) == (0, probs_out, "")
+    assert (
+        call("-i", "conllu", data=probs_out.encode())[1]
+        == call("-i", "conllu", data=call(data=TEXT.encode())[1].encode())[1]
+    )
 
 
 @pytest.mark.parametrize(
