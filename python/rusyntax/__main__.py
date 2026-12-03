@@ -72,7 +72,6 @@ CONLLU_MESSAGES = [
     ),
     (re.compile(r"cannot read the ID (.*)"), r"неверный номер слова \1"),
     (re.compile(r"expected word (\d+), got (.*)"), r"ожидается слово \1, а не \2"),
-    (re.compile(r"cannot read the head (.*)"), r"неверная вершина \1"),
     (
         re.compile(r"multiword token (\S+) does not start at word (\d+)"),
         r"многословный токен \1 не начинается со слова \2",
@@ -476,26 +475,25 @@ class Command:
     def _sent_id(self, match: re.Match[str]) -> str:
         return f"# sent_id = {int(match[1]) + self._sentences}"
 
-    def conllu(self, source: Input) -> None:
+    def conllu(self, source: Input, failed: Callable[[InputError], None]) -> None:
         """
         Разбор CoNLL-U по предложениям
 
         Описание:
             Предложения разбираются пачками: все, что прочитано до чтения, которое может
-            ждать ввода; результат - как вход, с заполненными HEAD и DEPREL
+            ждать ввода; результат - как вход, с заполненными HEAD и DEPREL. Предложение,
+            которое не прочитать, выводится как есть
 
         Аргументы:
             source (Input): Вход
-
-        Исключения:
-            InputError: Если строка CoNLL-U неверна; предложения до нее разобраны
+            failed (Callable[[InputError], None]): Получает ошибку каждого такого предложения
         """
         pending: list[Block] = []
         lines: list[str] = []
         start = 0
         for item in source.lines():
             if item is None:
-                self._blocks(pending)
+                self._blocks(pending, failed)
                 pending.clear()
                 continue
             number, line = item
@@ -507,50 +505,65 @@ class Command:
                 lines = []
         if lines:
             pending.append(Block(start, lines))
-        self._blocks(pending)
+        self._blocks(pending, failed)
 
-    def _blocks(self, blocks: list[Block]) -> None:
-        error = None
-        for index, block in enumerate(blocks):
+    def _blocks(self, blocks: list[Block], failed: Callable[[InputError], None]) -> None:
+        run: list[Block] = []
+        for block in blocks:
             error = block.check()
             if error is not None:
+                self._run(run, failed)
+                run = []
                 # Ошибка строк того же предложения выше по файлу - первая
                 try:
                     anyseg.read_conllu(_join([block]))
                 except ValueError as found:
                     _, earlier = _locate([block], found)
                     error = earlier if earlier.line < error.line else error
-                blocks = blocks[:index]
-                break
-        run: list[Block] = []
-        for block in blocks:
+                self._skip(block, error, failed)
+                continue
             if run and run[0].tagged != block.tagged:
-                self._run(run)
+                self._run(run, failed)
                 run = []
             run.append(block)
-        self._run(run)
-        if error is not None:
-            raise error
+        self._run(run, failed)
 
-    def _run(self, blocks: list[Block]) -> None:
-        if not blocks:
+    def _run(self, blocks: list[Block], failed: Callable[[InputError], None]) -> None:
+        while blocks:
+            try:
+                documents = anyseg.read_conllu(_join(blocks))
+            except ValueError as error:
+                # Предложения до неверного читаются, после него - читаются заново
+                index, failure = _locate(blocks, error)
+                self._run(blocks[:index], failed)
+                self._skip(blocks[index], failure, failed)
+                blocks = blocks[index + 1 :]
+                continue
+            for document in documents:
+                if not blocks[0].tagged:
+                    self.analyzer.annotate(document)
+                self.parser.annotate(document)
+                self.output.write(document.to_conllu())
             return
-        try:
-            documents = anyseg.read_conllu(_join(blocks))
-        except ValueError as error:
-            index, failure = _locate(blocks, error)
-            self._run(blocks[:index])
-            raise failure from None
-        for document in documents:
-            if not blocks[0].tagged:
-                self.analyzer.annotate(document)
-            self.parser.annotate(document)
-            self.output.write(document.to_conllu())
+
+    def _skip(self, block: Block, error: InputError, failed: Callable[[InputError], None]) -> None:
+        """Предложение, которое не прочитать: в вывод как есть, ошибка - в failed"""
+        self.output.write("\n".join(block.lines) + "\n\n")
+        failed(error)
 
 
 def _join(blocks: list[Block]) -> str:
-    """Текст CoNLL-U предложений: каждое и пустая строка после него"""
-    return "".join("\n".join(block.lines) + "\n\n" for block in blocks)
+    """Текст CoNLL-U предложений: каждое и пустая строка после него, без HEAD и DEPREL"""
+    return "".join("\n".join(map(_unparsed, block.lines)) + "\n\n" for block in blocks)
+
+
+def _unparsed(line: str) -> str:
+    """Строка слова без HEAD и DEPREL; другие строки - как есть"""
+    fields = line.split("\t")
+    if len(fields) != 10 or not fields[0].isdigit():
+        return line
+    fields[6] = fields[7] = "_"
+    return "\t".join(fields)
 
 
 def _locate(blocks: list[Block], error: ValueError) -> tuple[int, InputError]:
@@ -647,6 +660,13 @@ def _process(
     command: Command, file: str, stdin: _Raw | None, conllu: bool, report: Callable[[str], None]
 ) -> int:
     """Разбор одного файла; код выхода: 0 или 1"""
+    errors = 0
+
+    def failed(error: InputError) -> None:
+        nonlocal errors
+        errors += 1
+        report(f"{file}: строка {error.line}: {error.message}")
+
     try:
         with contextlib.ExitStack() as stack:
             if file == "-":
@@ -655,14 +675,11 @@ def _process(
                 raw = stack.enter_context(open(file, "rb", buffering=0))
             source = Input(raw, command.output.flush)
             if conllu:
-                command.conllu(source)
+                command.conllu(source, failed)
             else:
                 command.text(source)
     except EncodingError as error:
         report(f"{file}: файл не в UTF-8 (строка {error.line})")
-        return 1
-    except InputError as error:
-        report(f"{file}: строка {error.line}: {error.message}")
         return 1
     except OSError as error:
         report(f"{file}: {_describe(error, file)}")
@@ -670,7 +687,7 @@ def _process(
     if source.invalid is not None:
         report(f"{file}: строка {source.invalid}: не UTF-8, неверные байты заменены на U+FFFD")
         return 1
-    return 0
+    return 1 if errors else 0
 
 
 class _Empty:

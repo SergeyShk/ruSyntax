@@ -38,7 +38,7 @@ In Windows PowerShell 5.1 the `>` redirection and a pipeline (`Get-Content text.
 ## Input { #input }
 
 - `text` - text: a blank line ends a paragraph. The anySeg segmenter finds the tokens and the sentences by the Universal Dependencies conventions the ruMorph and ruSyntax models are trained on; a sentence may go across a line break. A paragraph without blank lines longer than 256 KB (a file with a sentence per line, a single long line) is cut by anySeg into pieces at sentence boundaries: the memory does not grow with the input, and the sentence numbers and the paragraph go on across the pieces; a sentence longer than 256 KB is cut.
-- `conllu` - [CoNLL-U](https://universaldependencies.org/format.html) with parts of speech (UPOS) and features (FEATS): the HEAD and DEPREL columns are filled, and the other columns, the comments, multiword tokens and empty nodes stay as they are (the DEPS column does not change either). A part of speech is one of the 17 UD parts of speech in capitals. A sentence where no word has a part of speech goes through ruMorph first: LEMMA, UPOS and FEATS are filled, as by the `rumorph -i conllu` command; a part of speech on some words of a sentence but not on all is an error. The file is read as by `anyseg.read_conllu`: the word IDs go in order, a multiword token has all its words, the forms agree with the comment `text` if there is one, and a sentence has words - this is stricter than `rumorph -i conllu`. At a wrong line parsing of the file stops: the sentences before it are written, and the next files are parsed.
+- `conllu` - [CoNLL-U](https://universaldependencies.org/format.html) with parts of speech (UPOS) and features (FEATS): the HEAD and DEPREL columns are filled, and the other columns, the comments, multiword tokens and empty nodes stay as they are (the DEPS column does not change either). A part of speech is one of the 17 UD parts of speech in capitals. A sentence where no word has a part of speech goes through ruMorph first: LEMMA, UPOS and FEATS are filled, as by the `rumorph -i conllu` command; a part of speech on some words of a sentence but not on all is an error. The file is read as by `anyseg.read_conllu`, except HEAD and DEPREL, which parsing replaces: the word IDs go in order, a multiword token has all its words, the forms agree with the comment `text` if there is one, and a sentence has words. A wrong sentence is written as it is, unparsed, with a message that gives its line; parsing goes on, and the output has as many sentences as the input.
 
 ``` bash
 printf '1\tМама\t_\tNOUN\t_\tCase=Nom\t_\t_\t_\t_\n2\tспит\t_\tVERB\t_\t_\t_\t_\t_\t_\n' | rusyntax -i conllu
@@ -64,7 +64,7 @@ CoNLL-U as anySeg writes it. For the `text` input it is that of the `rumorph -f 
 | Code | When |
 | :--- | :--- |
 | 0 | Success, also when the output is closed before the end (`rusyntax text.txt \| head`) |
-| 1 | An input file is not found, cannot be read or is not in UTF-8, a line is not in UTF-8 (it is parsed with U+FFFD), a CoNLL-U line is wrong or a part of speech is unknown; the sentences before the error are parsed, and so are the other files |
+| 1 | An input file is not found, cannot be read or is not in UTF-8, a line is not in UTF-8 (it is parsed with U+FFFD), a CoNLL-U sentence is wrong or a part of speech is unknown (the sentence is written as it is); the other sentences and files are parsed |
 | 1 | The model cannot be read, the output file cannot be created or is an input file or the model file; nothing is parsed |
 | 1 | A write error; parsing stops |
 | 2 | Wrong options |
