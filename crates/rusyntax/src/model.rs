@@ -334,13 +334,13 @@ impl Model {
             .iter()
             .zip(&lens)
             .zip(sentences)
-            .map(|((state, &n), words)| self.decode(state, n, mention(words)))
+            .map(|((state, &n), words)| self.decode(state, n, words))
             .collect()
     }
 
-    /// Вершины и связи одного предложения по выходу BiLSTM (`n` позиций, 0 - корень); `mention` - первое
-    /// слово - упоминание `@имя`
-    fn decode(&self, state: &[f32], n: usize, mention: bool) -> Parse {
+    /// Вершины и связи одного предложения `words` по выходу BiLSTM (`n` позиций, 0 - корень)
+    fn decode(&self, state: &[f32], n: usize, words: &[Input<'_>]) -> Parse {
+        let mention = mention(words);
         let (a, r) = (self.arc_dim, self.rel_dim);
         let dep = self.arc_dep.apply(state, n);
         let head = self.arc_head.apply(state, n);
@@ -349,12 +349,32 @@ impl Model {
         let score = |i: usize, j: usize| dot(&u[i * a..(i + 1) * a], &head[j * a..(j + 1) * a]);
         let (mut heads, mut head_probs) = tree::heads(n, &score);
         // Упоминание в начале предложения - обращение к сказуемому: в train таких почти нет, и модель
-        // знак @ не видит (форма редкая, окончания короче имени)
+        // знак @ не видит (форма редкая, окончания короче имени). Корень - не упоминание, если есть слова
+        let banned = self.vocative.is_some() && mention == Some(true) && heads[1] == 0;
+        if banned {
+            let score = |i, j| {
+                if (i, j) == (1, 0) {
+                    f32::MIN
+                } else {
+                    score(i, j)
+                }
+            };
+            (heads, head_probs) = tree::heads(n, &score);
+        }
         let vocative = match self.vocative {
-            Some(label) if mention && n > 2 && heads[1] != 0 => {
+            Some(label) if mention.is_some() && n > 2 && heads[1] != 0 => {
                 let root = (2..n).find(|&i| heads[i] == 0).unwrap_or(heads[1]);
                 heads[1] = root;
                 head_probs[1] = tree::head_prob(n, 1, root, &score);
+                // Знаки, которые висели на упоминании-корне, - знаки нового корня
+                if banned {
+                    for i in 2..n {
+                        if heads[i] == 1 && words[i - 1].upos == "PUNCT" {
+                            heads[i] = root;
+                            head_probs[i] = tree::head_prob(n, i, root, &score);
+                        }
+                    }
+                }
                 Some(label)
             }
             _ => None,
@@ -398,11 +418,15 @@ impl Model {
     }
 }
 
-/// Первое слово предложения - упоминание: `@` и хотя бы один знак после него
-fn mention(words: &[Input<'_>]) -> bool {
-    words
-        .first()
-        .is_some_and(|word| word.form.len() > 1 && word.form.starts_with('@'))
+/// Первое слово предложения - упоминание: `@` и хотя бы один знак после него; `true` - в предложении есть
+/// и слова, к которым оно обращено, - не знаки, символы и X (другие упоминания, хэштеги, иностранные слова)
+fn mention(words: &[Input<'_>]) -> Option<bool> {
+    let first = words.first()?;
+    (first.form.len() > 1 && first.form.starts_with('@')).then(|| {
+        words[1..]
+            .iter()
+            .any(|word| !matches!(word.upos, "PUNCT" | "SYM" | "X"))
+    })
 }
 
 /// Вероятность связи `label` - softmax оценок связей без `skip` (связи корня у слова с вершиной не корень)
@@ -489,10 +513,16 @@ mod tests {
                 })
                 .collect()
         };
-        assert!(mention(&input(&["@мама", "мыла"])));
-        assert!(mention(&input(&["@m"])));
+        let mut words = input(&["@мама", "мыла"]);
+        words[1].upos = "VERB";
+        assert_eq!(mention(&words), Some(true));
+        assert_eq!(mention(&input(&["@m"])), Some(false));
+        for upos in ["PUNCT", "SYM", "X"] {
+            words[1].upos = upos;
+            assert_eq!(mention(&words), Some(false), "{upos}");
+        }
         for forms in [&["@"][..], &["мама", "@мама"], &["m@m"], &[]] {
-            assert!(!mention(&input(forms)), "{forms:?}");
+            assert_eq!(mention(&input(forms)), None, "{forms:?}");
         }
     }
 

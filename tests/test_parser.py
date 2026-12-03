@@ -84,6 +84,19 @@ def test_parse_rumorph_analyses(parser):
     assert relations == list(zip(document.column("head"), document.column("deprel"), strict=True))
 
 
+def test_mention_is_not_root(parser):
+    # Упоминание в начале - обращение к сказуемому, даже если модель сделала его корнем: корень - другое
+    # слово, знаки упоминания - знаки нового корня; без других слов, с одним символом, упоминание - корень
+    words = parser.parse_text("@ivan, привет!").words
+    assert [(w.head, w.deprel) for w in words] == [
+        (3, "vocative"),
+        (3, "punct"),
+        (0, "root"),
+        (3, "punct"),
+    ]
+    assert parser.parse_text("@ivan 😘").words[0].head == 0
+
+
 def test_root_relation_only_at_root(parser):
     for text in ["!!! ??? ... --- *** +++", "Мама мыла раму."]:
         document = parser.parse_text(text)
