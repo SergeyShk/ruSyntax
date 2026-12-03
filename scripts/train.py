@@ -718,10 +718,10 @@ def predict(
                 if mention and heads[k, 1] != 0:
                     roots = [j for j in range(2, n) if heads[k, j] == 0]
                     heads[k, 1] = roots[0] if roots else heads[k, 1]
-                    # Знаки, которые висели на упоминании-корне, - знаки нового корня
+                    # Знаки и символы, которые висели на упоминании-корне, - нового корня
                     if banned:
                         for j in range(2, n):
-                            if heads[k, j] == 1 and sentences[i][1][j - 1] == "PUNCT":
+                            if heads[k, j] == 1 and sentences[i][1][j - 1] in {"PUNCT", "SYM"}:
                                 heads[k, j] = heads[k, 1]
                     mentions.append(k)
             labels = model.labels(rel_dep, rel_head, heads.to(device)).argmax(-1).cpu()

@@ -86,7 +86,7 @@ def test_parse_rumorph_analyses(parser):
 
 def test_mention_is_not_root(parser):
     # Упоминание в начале - обращение к сказуемому, даже если модель сделала его корнем: корень - другое
-    # слово, знаки упоминания - знаки нового корня; без других слов, с одним символом, упоминание - корень
+    # слово, знаки и символы упоминания - нового корня; без других слов, с одним символом, упоминание - корень
     words = parser.parse_text("@ivan, привет!").words
     assert [(w.head, w.deprel) for w in words] == [
         (3, "vocative"),
@@ -95,6 +95,13 @@ def test_mention_is_not_root(parser):
         (3, "punct"),
     ]
     assert parser.parse_text("@ivan 😘").words[0].head == 0
+    # Символ, который висел на упоминании-корне, тоже переходит к новому корню
+    words = ["@screened-136", "ага", "😊👍"]
+    assert parser.parse(words, ["X", "INTJ", "SYM"], ["_"] * 3) == [
+        (2, "vocative"),
+        (0, "root"),
+        (2, "discourse"),
+    ]
 
 
 def test_root_relation_only_at_root(parser):

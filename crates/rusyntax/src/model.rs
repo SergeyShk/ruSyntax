@@ -366,10 +366,10 @@ impl Model {
                 let root = (2..n).find(|&i| heads[i] == 0).unwrap_or(heads[1]);
                 heads[1] = root;
                 head_probs[1] = tree::head_prob(n, 1, root, &score);
-                // Знаки, которые висели на упоминании-корне, - знаки нового корня
+                // Знаки и символы, которые висели на упоминании-корне, - нового корня
                 if banned {
                     for i in 2..n {
-                        if heads[i] == 1 && words[i - 1].upos == "PUNCT" {
+                        if heads[i] == 1 && matches!(words[i - 1].upos, "PUNCT" | "SYM") {
                             heads[i] = root;
                             head_probs[i] = tree::head_prob(n, i, root, &score);
                         }
