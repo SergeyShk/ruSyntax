@@ -384,10 +384,45 @@ def test_model_option(tmp_path, monkeypatch):
     assert call("./нет.txt") == (1, "", "rusyntax: ./нет.txt: файл не найден\n")
 
 
+def without_probs(conllu):
+    """CoNLL-U без HeadProb и DeprelProb в MISC и вероятности слов по порядку"""
+    lines, probs = [], []
+    for line in conllu.split("\n"):
+        fields = line.split("\t")
+        if len(fields) == 10 and fields[0].isdigit():
+            values = fields[9].split("|")
+            head, deprel = values[-2:]
+            assert re.fullmatch(r"HeadProb=[01]\.\d{4}", head), line
+            assert re.fullmatch(r"DeprelProb=[01]\.\d{4}", deprel), line
+            probs.append((float(head.partition("=")[2]), float(deprel.partition("=")[2])))
+            fields[9] = "|".join(values[:-2]) or "_"
+            line = "\t".join(fields)
+        lines.append(line)
+    return "\n".join(lines), probs
+
+
+def test_probs(parser):
+    # Вероятности - в MISC каждого слова после того, что там уже есть; остальное - как без них
+    code, out, err = call("--probs", data=TEXT.encode())
+    plain, probs = without_probs(out)
+    assert (code, plain, err) == (0, call(data=TEXT.encode())[1], "")
+    assert "SpaceAfter=No|HeadProb=" in out
+    document = parser.parse_text(TEXT)
+    expected = parser.annotate(document, probs=True)
+    assert probs == [(round(head, 4), round(deprel, 4)) for head, deprel in expected]
+    # Вход CoNLL-U; неверное предложение - как есть, без вероятностей
+    bad = WORD + "\n2\tстали\n\n"
+    code, out, _ = call("-i", "conllu", "--probs", data=(TAGGED + bad + TAGGED).encode())
+    plain, probs = without_probs(out.replace(bad, ""))
+    assert (code, plain) == (1, call("-i", "conllu", data=(TAGGED * 2).encode())[1])
+    assert bad in out and len(probs) == 6
+
+
 @pytest.mark.parametrize(
     ("args", "message"),
     [
         (["--format", "xml"], "неизвестный параметр --format"),
+        (["--probs=1"], "неизвестный параметр --probs=1"),
         (["-i", "tokens"], "неизвестное значение параметра -i: tokens (допустимые: text, conllu)"),
         (["--model"], "параметру --model нужно значение"),
         (["-hx"], "неизвестный параметр -hx"),

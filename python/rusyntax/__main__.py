@@ -50,6 +50,8 @@ rusyntax - синтаксический анализ русского текст
                        речи сначала разбирает ruMorph
   -m, --model ФАЙЛ   файл модели ruSyntax (по умолчанию - модель пакета)
   -o, --output ФАЙЛ  записать результат в файл
+      --probs        добавить в MISC слов вероятности вершины и типа связи по модели:
+                       HeadProb и DeprelProb
   -h, --help         показать эту справку и выйти
   -V, --version      показать версии ruSyntax, anySeg и ruMorph и выйти
 """
@@ -135,6 +137,7 @@ class Options:
     model: str | None
     output: str | None
     files: list[str]
+    probs: bool = False
 
 
 def parse_args(args: Sequence[str]) -> Options | str:
@@ -150,7 +153,7 @@ def parse_args(args: Sequence[str]) -> Options | str:
     Исключения:
         UsageError: Если параметр неизвестен, у него нет значения или значение неверно
     """
-    conllu, model, output, files = False, None, None, []
+    conllu, model, output, files, probs = False, None, None, [], False
     options = True
     rest = iter(args)
     for arg in rest:
@@ -164,11 +167,14 @@ def parse_args(args: Sequence[str]) -> Options | str:
             name, inline = arg[:2], arg[2:]
         else:
             name, inline = arg, None
-        if name in {"--", "-h", "--help", "-V", "--version"}:
+        if name in {"--", "-h", "--help", "-V", "--version", "--probs"}:
             if inline is not None:
                 raise UsageError(f"неизвестный параметр {arg}")
             if name == "--":
                 options = False
+                continue
+            if name == "--probs":
+                probs = True
                 continue
             return "help" if name in {"-h", "--help"} else "version"
         if name not in {"-i", "--input", "-m", "--model", "-o", "--output"}:
@@ -186,7 +192,7 @@ def parse_args(args: Sequence[str]) -> Options | str:
             model = value
         else:
             output = None if value == "-" else value
-    return Options(conllu, model, output, files)
+    return Options(conllu, model, output, files, probs)
 
 
 class Input:
@@ -430,11 +436,13 @@ class Command:
     Аргументы:
         parser (Parser): Синтаксический анализатор
         output (Output): Вывод результата
+        probs (bool): Добавлять в MISC слов вероятности вершины и типа связи
     """
 
-    def __init__(self, parser: Parser, output: Output) -> None:
+    def __init__(self, parser: Parser, output: Output, probs: bool = False) -> None:
         self.parser = parser
         self.output = output
+        self.probs = probs
         self.segmenter = anyseg.Segmenter("ru")
         self._analyzer: rumorph.Analyzer | None = None
         self._sentences = 0
@@ -463,8 +471,8 @@ class Command:
             if not document.sentences:
                 continue
             self.analyzer.annotate(document)
-            self.parser.annotate(document)
-            conllu = document.to_conllu().removeprefix("# newdoc\n")
+            probs = self.parser.annotate(document, probs=self.probs)
+            conllu = _with_probs(document.to_conllu(), probs).removeprefix("# newdoc\n")
             if stream.continued:
                 conllu = conllu.removeprefix("# newpar\n")
             conllu = SENT_ID.sub(self._sent_id, conllu)
@@ -542,14 +550,30 @@ class Command:
             for document in documents:
                 if not blocks[0].tagged:
                     self.analyzer.annotate(document)
-                self.parser.annotate(document)
-                self.output.write(document.to_conllu())
+                probs = self.parser.annotate(document, probs=self.probs)
+                self.output.write(_with_probs(document.to_conllu(), probs))
             return
 
     def _skip(self, block: Block, error: InputError, failed: Callable[[InputError], None]) -> None:
         """Предложение, которое не прочитать: в вывод как есть, ошибка - в failed"""
         self.output.write("\n".join(block.lines) + "\n\n")
         failed(error)
+
+
+def _with_probs(conllu: str, probs: list[tuple[float, float]] | None) -> str:
+    """CoNLL-U документа с вероятностями вершины и типа связи в MISC его слов по порядку"""
+    if probs is None:
+        return conllu
+    found = iter(probs)
+    lines = conllu.split("\n")
+    for index, line in enumerate(lines):
+        fields = line.split("\t")
+        if len(fields) == 10 and fields[0].isdigit():
+            head, deprel = next(found)
+            values = f"HeadProb={head:.4f}|DeprelProb={deprel:.4f}"
+            fields[9] = values if fields[9] == "_" else f"{fields[9]}|{values}"
+            lines[index] = "\t".join(fields)
+    return "\n".join(lines)
 
 
 def _join(blocks: list[Block]) -> str:
@@ -641,7 +665,7 @@ def run(args: Sequence[str], stdin: _Raw | None, stdout: BinaryIO, stderr: TextI
         if opened is None:
             return 1
         output = Output(opened, interactive=False)
-    command = Command(parser, output)
+    command = Command(parser, output, options.probs)
     code = 0
     try:
         for file in files:

@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 5
+    # Поставщиков семейства поднимают вручную: другой ruMorph меняет вход модели
+    ignore:
+      - dependency-name: "rumorph"
+      - dependency-name: "anyseg"
     groups:
       python-dependencies:
         patterns: ["*"]

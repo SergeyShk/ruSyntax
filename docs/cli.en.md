@@ -28,6 +28,7 @@ echo "Мама мыла раму." | rusyntax
 | `-i`, `--input` | `text` | [Input](#input): `text`, `conllu` |
 | `-m`, `--model` | the model of the package | A ruSyntax model file, as in `Parser(path)` |
 | `-o`, `--output` | the standard output | The result file; `-` is the standard output |
+| `--probs` | | Add the [probabilities](parser.md#probs) of the head and relation to the MISC of the words: `HeadProb` and `DeprelProb` |
 | `-h`, `--help` | | Show the help (in Russian) |
 | `-V`, `--version` | | Show the versions of ruSyntax, anySeg and ruMorph |
 
@@ -57,7 +58,7 @@ rumorph -i conllu -f conllu gold.conllu | rusyntax -i conllu > parsed.conllu
 
 ## Output { #output }
 
-CoNLL-U as anySeg writes it. For the `text` input it is that of the `rumorph -f conllu` command with HEAD and DEPREL filled: a file starts with the comment `newdoc`, a paragraph with `newpar`, a sentence has the comments `sent_id` (numbered across all the files) and `text`; MISC has `SpaceAfter=No` on a token with no space after it in its paragraph and `SpacesAfter` where the space is not a single one; the indent of a paragraph is `SpacesBefore` of its first token (the rumorph 0.7 command does not write the indent). For the `conllu` input a sentence is written as it was read, with the new heads and relations. Lines end with LF, the text is in UTF-8.
+CoNLL-U as anySeg writes it. For the `text` input it is that of the `rumorph -f conllu` command with HEAD and DEPREL filled: a file starts with the comment `newdoc`, a paragraph with `newpar`, a sentence has the comments `sent_id` (numbered across all the files) and `text`; MISC has `SpaceAfter=No` on a token with no space after it in its paragraph and `SpacesAfter` where the space is not a single one; the indent of a paragraph is `SpacesBefore` of its first token (the rumorph 0.7 command does not write the indent). For the `conllu` input a sentence is written as it was read, with the new heads and relations. With `--probs` the MISC of every word ends with `HeadProb=0.9871|DeprelProb=0.9993`, four digits after the point. Lines end with LF, the text is in UTF-8.
 
 ## Exit codes { #exit-codes }
 

@@ -97,7 +97,40 @@ class Parser:
         *,
         probs: bool,
     ) -> list[list[tuple[int, str]]] | list[list[tuple[int, str, float, float]]]: ...
-    def annotate(self, document: _Document) -> None: ...
+    @overload
+    def annotate(self, document: _Document, *, probs: Literal[False] = False) -> None: ...
+    @overload
+    def annotate(
+        self, document: _Document, *, probs: Literal[True]
+    ) -> list[tuple[float, float]]: ...
+    @overload
+    def annotate(
+        self, document: _Document, *, probs: bool
+    ) -> list[tuple[float, float]] | None: ...
+    @overload
     def parse_text(
-        self, text: str, *, segmenter: _Segmenter | None = None, analyzer: _Analyzer | None = None
+        self,
+        text: str,
+        *,
+        segmenter: _Segmenter | None = None,
+        analyzer: _Analyzer | None = None,
+        probs: Literal[False] = False,
     ) -> Document: ...
+    @overload
+    def parse_text(
+        self,
+        text: str,
+        *,
+        segmenter: _Segmenter | None = None,
+        analyzer: _Analyzer | None = None,
+        probs: Literal[True],
+    ) -> tuple[Document, list[tuple[float, float]]]: ...
+    @overload
+    def parse_text(
+        self,
+        text: str,
+        *,
+        segmenter: _Segmenter | None = None,
+        analyzer: _Analyzer | None = None,
+        probs: bool,
+    ) -> Document | tuple[Document, list[tuple[float, float]]]: ...
