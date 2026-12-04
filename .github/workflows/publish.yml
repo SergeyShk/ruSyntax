@@ -205,11 +205,14 @@ jobs:
           version: "0.13.5"
           enable-cache: false
           python-version: ${{ matrix.python-version }}
-      # rusyntax - колесо этого прогона, его зависимости anyseg и rumorph - колеса из PyPI
+      # rusyntax - колесо этого прогона, его зависимости anyseg и rumorph - колеса из PyPI,
+      # а в dev-версии - с TestPyPI (scripts/dev_deps.py)
       - name: Smoke test
         run: |
+          uv run --isolated --no-project --with pip python scripts/dev_deps.py deps
           version=$(ls dist/*.whl | head -n 1 | sed -E 's|.*/rusyntax-([^-]+)-.*|\1|')
-          uv run --isolated --no-project --no-build --find-links dist --with "rusyntax==$version" \
+          uv run --isolated --no-project --no-build --find-links dist --find-links deps \
+            --with "rusyntax==$version" \
             python scripts/smoke.py ${{ github.event_name == 'push' && github.ref_name || '' }}
         shell: bash
 
@@ -244,8 +247,10 @@ jobs:
           docker run --rm -v "$PWD:/w" -w /w -e VERSION "$IMAGE" sh -ec '
             for python in python3.11 python3.14t python3.15t; do
               "$python" -m venv "/tmp/$python"
+              "/tmp/$python/bin/python" scripts/dev_deps.py "/tmp/deps-$python"
               version=$(ls dist/*.whl | head -n 1 | sed -E "s|.*/rusyntax-([^-]+)-.*|\1|")
-              "/tmp/$python/bin/pip" install --quiet --only-binary :all: --find-links dist "rusyntax==$version"
+              "/tmp/$python/bin/pip" install --quiet --only-binary :all: --find-links dist \
+                --find-links "/tmp/deps-$python" "rusyntax==$version"
               "/tmp/$python/bin/python" scripts/smoke.py $VERSION
             done'
 
@@ -280,8 +285,10 @@ jobs:
           uvx maturin@1.15.0 build --release --locked --out ../../wheel
       - name: Smoke test
         run: |
+          uv run --isolated --no-project --with pip python scripts/dev_deps.py deps
           version=$(ls wheel/*.whl | head -n 1 | sed -E 's|.*/rusyntax-([^-]+)-.*|\1|')
-          uv run --isolated --no-project --no-build --find-links wheel --with "rusyntax==$version" \
+          uv run --isolated --no-project --no-build --find-links wheel --find-links deps \
+            --with "rusyntax==$version" \
             python scripts/smoke.py ${{ github.event_name == 'push' && github.ref_name || '' }}
 
   # Крейт собирается из пакета при каждом прогоне, а публикуются только версии без .devN
