@@ -391,6 +391,7 @@ def without_probs(conllu):
         fields = line.split("\t")
         if len(fields) == 10 and fields[0].isdigit():
             values = fields[9].split("|")
+            assert "_" not in values, line
             head, deprel = values[-2:]
             assert re.fullmatch(r"HeadProb=[01]\.\d{4}", head), line
             assert re.fullmatch(r"DeprelProb=[01]\.\d{4}", deprel), line

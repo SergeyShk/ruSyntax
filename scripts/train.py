@@ -2,7 +2,7 @@
 # requires-python = ">=3.12,<3.14"
 # dependencies = [
 #     "numpy==2.5.5",
-#     "rumorph==0.7.0",
+#     "rumorph==0.8.0",
 #     "torch==2.15.0",
 # ]
 # ///
@@ -62,8 +62,8 @@ DEV = {
 SELECT = ("Taiga", "GSD")
 # Предложений каждого dev в файле сверки с ядром
 CHECK = 100
-# Шум тегов train по трибанкам: точность UPOS и признаков ruMorph 0.7 на train сравнивается с dev
-# (Taiga - 93,8 % против 90,1 %, Poetry - 94,4 % против 92,7 %; у GSD разрыв мал - 76,2 % против 75,7 %)
+# Шум тегов train по трибанкам: точность UPOS и признаков ruMorph 0.8 на train сравнивается с dev
+# (Taiga - 93,9 % против 90,1 %, Poetry - 94,4 % против 92,7 %; у GSD разрыв мал - 76,2 % против 75,7 %)
 NOISE = {"taiga": 0.09, "poetry": 0.04}
 CONFIG = {
     "hidden": 128,
@@ -78,6 +78,8 @@ CONFIG = {
 WORDS = 20000
 DROPOUT = 0.33
 WORD_DROPOUT = 0.25
+# Доля пар признаков, выбрасываемых при обучении: устойчивость к неполным признакам (свои FEATS)
+FEATS_DROPOUT = 0.1
 PAD, UNKNOWN = 0, 1
 MAGIC = b"RUSYNTAX"
 FORMAT = 1
@@ -516,10 +518,12 @@ class Parser(nn.Module):
 
     Аргументы:
         vocab (Vocab): Словари
+        feats_dropout (float): Доля пар признаков, выбрасываемых при обучении
     """
 
-    def __init__(self, vocab: Vocab) -> None:
+    def __init__(self, vocab: Vocab, feats_dropout: float = FEATS_DROPOUT) -> None:
         super().__init__()
+        self.feats_dropout = feats_dropout
         c = CONFIG
         self.word = nn.Embedding(len(vocab.words) + 2, c["word_dim"], padding_idx=PAD)
         self.suffix = nn.Embedding(len(vocab.suffixes) + 2, c["suffix_dim"], padding_idx=PAD)
@@ -554,6 +558,8 @@ class Parser(nn.Module):
         if self.training:
             drop = torch.rand(words.shape, device=words.device) < WORD_DROPOUT
             words = words.masked_fill(drop & (words > PAD), UNKNOWN)
+            drop = torch.rand(feats.shape, device=feats.device) < self.feats_dropout
+            feats = feats.masked_fill(drop, PAD)
         x = torch.cat(
             [
                 self.word(words),
@@ -968,12 +974,18 @@ def main() -> None:
     parser.add_argument("data", type=Path, help="каталог scripts/export_ud.py")
     parser.add_argument("--output", type=Path, default=Path("data/ru-syntax.bin"))
     parser.add_argument("--check", type=Path, default=Path("data/check.conllu"))
-    parser.add_argument("--steps", type=int, default=12000)
+    parser.add_argument("--steps", type=int, default=20000)
     parser.add_argument(
         "--patience", type=int, default=4, help="оценок dev без роста до остановки"
     )
     parser.add_argument("--batch", type=int, default=5000, help="позиций в пакете")
-    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=3)
+    parser.add_argument(
+        "--feats-dropout",
+        type=float,
+        default=FEATS_DROPOUT,
+        help="доля пар признаков, выбрасываемых при обучении",
+    )
     parser.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cpu")
     args = parser.parse_args()
     torch.manual_seed(args.seed)
@@ -982,7 +994,7 @@ def main() -> None:
     sentences = load([args.data / name for name in TRAIN], analyzer, random.Random(args.seed + 7))
     dev = {name: load([args.data / file], analyzer) for name, file in DEV.items()}
     vocab = Vocab(sentences)
-    model = Parser(vocab).to(device)
+    model = Parser(vocab, args.feats_dropout).to(device)
     print(
         f"train: {len(sentences)} предложений, {sum(len(s[0]) for s in sentences)} слов",
         flush=True,
@@ -1003,6 +1015,7 @@ def main() -> None:
         "select": list(SELECT),
         "tags": f"rumorph {metadata.version('rumorph')}",
         "noise": NOISE,
+        "feats_dropout": args.feats_dropout,
         "torch": metadata.version("torch"),
         "python": platform.python_version(),
         "seed": args.seed,
