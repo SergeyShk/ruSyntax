@@ -50,7 +50,7 @@ printf '1\tМама\t_\tNOUN\t_\tCase=Nom\t_\t_\t_\t_\n2\tспит\t_\tVERB\t_\t
 2	спит	_	VERB	_	_	0	root	_	_
 ```
 
-The model is trained on the ruMorph annotation: with gold parts of speech and features LAS is about 1 point higher, and with the tags of other taggers lower (on test: Stanza 0.7, UDPipe 1 4, spaCy 6 points lower); the features should be complete. To replace the morphology of a CoNLL-U file with the ruMorph annotation and parse it, pipe the commands:
+The model is trained on the ruMorph annotation: with gold parts of speech and features LAS is about 1 point higher, and with the tags of other taggers lower (on test: Stanza 0.7, UDPipe 1 4, spaCy 6 points lower). To replace the morphology of a CoNLL-U file with the ruMorph annotation and parse it, pipe the commands:
 
 ``` bash
 rumorph -i conllu -f conllu gold.conllu | rusyntax -i conllu > parsed.conllu
@@ -58,7 +58,7 @@ rumorph -i conllu -f conllu gold.conllu | rusyntax -i conllu > parsed.conllu
 
 ## Output { #output }
 
-CoNLL-U as anySeg writes it. For the `text` input it is that of the `rumorph -f conllu` command with HEAD and DEPREL filled: a file starts with the comment `newdoc`, a paragraph with `newpar`, a sentence has the comments `sent_id` (numbered across all the files) and `text`; MISC has `SpaceAfter=No` on a token with no space after it in its paragraph and `SpacesAfter` where the space is not a single one; the indent of a paragraph is `SpacesBefore` of its first token (the rumorph 0.7 command does not write the indent). For the `conllu` input a sentence is written as it was read, with the new heads and relations. With `--probs` the MISC of every word ends with `HeadProb=0.9871|DeprelProb=0.9993`, four digits after the point. Lines end with LF, the text is in UTF-8.
+CoNLL-U as anySeg writes it. For the `text` input it is that of the `rumorph -f conllu` command with HEAD and DEPREL filled: a file starts with the comment `newdoc`, a paragraph with `newpar`, a sentence has the comments `sent_id` (numbered across all the files) and `text`; MISC has `SpaceAfter=No` on a token with no space after it in its paragraph and `SpacesAfter` where the space is not a single one; the indent of a paragraph is `SpacesBefore` of its first token. For the `conllu` input a sentence is written as it was read, with the new heads and relations. With `--probs` the MISC of every word ends with `HeadProb=0.9871|DeprelProb=0.9993`, four digits after the point. Lines end with LF, the text is in UTF-8.
 
 ## Exit codes { #exit-codes }
 

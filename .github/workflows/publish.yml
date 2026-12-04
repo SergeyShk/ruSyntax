@@ -12,6 +12,7 @@ on:
     paths:
       - ".github/workflows/publish.yml"
       - "scripts/smoke.py"
+      - "scripts/dev_deps.py"
       - "pyproject.toml"
       - "Cargo.toml"
       - "Cargo.lock"
