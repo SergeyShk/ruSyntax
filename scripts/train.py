@@ -79,7 +79,7 @@ WORDS = 20000
 DROPOUT = 0.33
 WORD_DROPOUT = 0.25
 # Доля пар признаков, выбрасываемых при обучении: устойчивость к неполным признакам (свои FEATS)
-FEATS_DROPOUT = 0.0
+FEATS_DROPOUT = 0.1
 PAD, UNKNOWN = 0, 1
 MAGIC = b"RUSYNTAX"
 FORMAT = 1
@@ -974,12 +974,12 @@ def main() -> None:
     parser.add_argument("data", type=Path, help="каталог scripts/export_ud.py")
     parser.add_argument("--output", type=Path, default=Path("data/ru-syntax.bin"))
     parser.add_argument("--check", type=Path, default=Path("data/check.conllu"))
-    parser.add_argument("--steps", type=int, default=12000)
+    parser.add_argument("--steps", type=int, default=20000)
     parser.add_argument(
         "--patience", type=int, default=4, help="оценок dev без роста до остановки"
     )
     parser.add_argument("--batch", type=int, default=5000, help="позиций в пакете")
-    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=3)
     parser.add_argument(
         "--feats-dropout",
         type=float,
