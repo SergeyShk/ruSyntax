@@ -50,9 +50,9 @@ print([(word.form, word.head, word.deprel) for word in document.words])
 # [('Мама', 2, 'nsubj'), ('мыла', 0, 'root'), ('раму', 2, 'obj'), ('.', 2, 'punct')]
 ```
 
-`parse_text` делит текст на предложения и слова сегментатором [anySeg](https://github.com/SergeyShk/anySeg), ставит словам часть речи и признаки морфологическим анализатором [ruMorph](https://github.com/SergeyShk/ruMorph) и находит вершину (номер слова с 1, 0 - корень) и тип связи каждого слова. Документ anySeg, уже разобранный морфологически, разбирает `parser.annotate(document)`, предложение со своими частями речи и признаками - `parser.parse(words, upos, feats)`, много предложений сразу - `parser.parse_many(sentences)`.
+`parse_text` делит текст на предложения и слова сегментатором [anySeg](https://github.com/SergeyShk/anySeg), ставит словам лемму, часть речи и признаки морфологическим анализатором [ruMorph](https://github.com/SergeyShk/ruMorph) и находит вершину (номер слова с 1, 0 - корень) и тип связи каждого слова. Документ anySeg, уже разобранный морфологически, разбирает `parser.annotate(document)`, предложение со своими частями речи, признаками и леммами - `parser.parse(words, upos, feats, lemmas)`, много предложений сразу - `parser.parse_many(sentences)`.
 
-Команда `rusyntax` ставится вместе с пакетом и разбирает текст из файлов или стандартного ввода в [CoNLL-U](https://universaldependencies.org/format.html); на входе может быть и CoNLL-U со своими частями речи и признаками (`rusyntax -i conllu`):
+Команда `rusyntax` ставится вместе с пакетом и разбирает текст из файлов или стандартного ввода в [CoNLL-U](https://universaldependencies.org/format.html); на входе может быть и CoNLL-U со своими леммами, частями речи и признаками (`rusyntax -i conllu`):
 
 ```bash
 echo "Мама мыла раму." | rusyntax

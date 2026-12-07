@@ -37,7 +37,7 @@
 <rect x="301" y="261" width="68" height="68" fill="none" stroke="#263238" stroke-width="3" rx="4"/>
 <rect x="373" y="259" width="72" height="72" fill="#eceff1"/>
 <rect x="447" y="259" width="72" height="72" fill="#1976d2" fill-opacity="0.000"/>
-<rect x="521" y="259" width="72" height="72" fill="#1976d2" fill-opacity="0.000"/>
+<rect x="521" y="259" width="72" height="72" fill="#1976d2" fill-opacity="0.001"/>
 <rect x="595" y="259" width="72" height="72" fill="#1976d2" fill-opacity="0.000"/>
 <text x="138.0" y="374.0" font-size="16" fill="#263238" font-weight="bold" text-anchor="end">с</text>
 <rect x="151" y="333" width="72" height="72" fill="#1976d2" fill-opacity="0.000"/>
@@ -51,12 +51,12 @@
 <rect x="595" y="333" width="72" height="72" fill="#1976d2" fill-opacity="0.000"/>
 <text x="138.0" y="448.0" font-size="16" fill="#263238" font-weight="bold" text-anchor="end">биноклем</text>
 <rect x="151" y="407" width="72" height="72" fill="#1976d2" fill-opacity="0.001"/>
-<rect x="225" y="407" width="72" height="72" fill="#1976d2" fill-opacity="0.003"/>
-<rect x="299" y="407" width="72" height="72" fill="#1976d2" fill-opacity="0.730"/>
-<text x="335.0" y="449.0" font-size="17" fill="white" font-weight="bold" text-anchor="middle">0,59</text>
+<rect x="225" y="407" width="72" height="72" fill="#1976d2" fill-opacity="0.006"/>
+<rect x="299" y="407" width="72" height="72" fill="#1976d2" fill-opacity="0.753"/>
+<text x="335.0" y="449.0" font-size="17" fill="white" font-weight="bold" text-anchor="middle">0,62</text>
 <rect x="301" y="409" width="68" height="68" fill="none" stroke="#263238" stroke-width="3" rx="4"/>
-<rect x="373" y="407" width="72" height="72" fill="#1976d2" fill-opacity="0.584"/>
-<text x="409.0" y="449.0" font-size="17" fill="white" font-weight="bold" text-anchor="middle">0,41</text>
+<rect x="373" y="407" width="72" height="72" fill="#1976d2" fill-opacity="0.557"/>
+<text x="409.0" y="449.0" font-size="17" fill="white" font-weight="bold" text-anchor="middle">0,38</text>
 <rect x="447" y="407" width="72" height="72" fill="#1976d2" fill-opacity="0.000"/>
 <rect x="521" y="407" width="72" height="72" fill="#eceff1"/>
 <rect x="595" y="407" width="72" height="72" fill="#1976d2" fill-opacity="0.000"/>
