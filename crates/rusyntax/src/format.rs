@@ -10,8 +10,8 @@ use crate::kernels::Matrix;
 
 /// Сигнатура файла модели
 pub(crate) const MAGIC: &[u8; 8] = b"RUSYNTAX";
-/// Версия формата, которую читает крейт
-pub(crate) const FORMAT: u32 = 1;
+/// Версия формата, которую читает крейт: 2 - с таблицей лемм (с 0.3.0), 1 - без нее
+pub(crate) const FORMAT: u32 = 2;
 /// Длина заголовка: сигнатура, версия, CRC32
 pub(crate) const HEADER: usize = 16;
 const MAX_DIM: usize = 4096;
@@ -214,8 +214,13 @@ pub(crate) fn read(data: &[u8]) -> Result<Entries<'_>, Error> {
     };
     let format = reader.u32()?;
     if format != FORMAT {
+        let hint = if format < FORMAT {
+            "модель обучена прежней версией scripts/train.py, обучите ее заново"
+        } else {
+            "модель новее этой версии ruSyntax, обновите ruSyntax"
+        };
         return Err(invalid(&format!(
-            "версия формата {format}, поддерживается {FORMAT}"
+            "версия формата {format}, поддерживается {FORMAT}: {hint}"
         )));
     }
     let checksum = reader.u32()?;

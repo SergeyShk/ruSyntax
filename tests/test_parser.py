@@ -26,6 +26,7 @@ FEATS = [
     "Animacy=Inan|Case=Acc|Gender=Fem|Number=Sing",
     None,
 ]
+LEMMAS = ["мама", "мыть", "рама", "."]
 
 
 @pytest.fixture(scope="module")
@@ -76,18 +77,39 @@ def test_parse_feats_mapping(parser):
 
 
 def test_parse_rumorph_analyses(parser):
-    # Готовые слова: теги ruMorph с контекстом, признаки - словарем
+    # Готовые слова: леммы и теги ruMorph с контекстом, признаки - словарем
     words = ["Кошка", "спала", "на", "крыльце", "."]
     best = [analyses[0] for analyses in Analyzer().analyze_sentence(words)]
-    relations = parser.parse(words, [a.pos for a in best], [a.feats for a in best])
+    relations = parser.parse(
+        words, [a.pos for a in best], [a.feats for a in best], [a.lemma for a in best]
+    )
     document = parser.parse_text("Кошка спала на крыльце.")
     assert relations == list(zip(document.column("head"), document.column("deprel"), strict=True))
+
+
+def test_parse_lemmas(parser):
+    with_lemmas = parser.parse(WORDS, UPOS, FEATS, LEMMAS, probs=True)
+    without = parser.parse(WORDS, UPOS, FEATS, probs=True)
+    # Лемма доходит до модели: вероятности другие
+    assert with_lemmas != without
+    assert parser.parse(WORDS, UPOS, FEATS, lemmas=LEMMAS, probs=True) == with_lemmas
+    assert parser.parse(WORDS, UPOS, FEATS, (x for x in LEMMAS), probs=True) == with_lemmas
+    # None - без леммы, как незнакомая модели лемма
+    assert parser.parse(WORDS, UPOS, FEATS, None, probs=True) == without
+    assert parser.parse(WORDS, UPOS, FEATS, [None] * 4, probs=True) == without
+    assert parser.parse(WORDS, UPOS, FEATS, ["ъъъ"] * 4, probs=True) == without
+    # Лемма читается, как форма: регистр, «ё» и знаки ударения не важны
+    marked = ["Ма\N{COMBINING ACUTE ACCENT}ма", "МЫТЬ", "рама", "."]
+    assert parser.parse(WORDS, UPOS, FEATS, marked, probs=True) == with_lemmas
+    mixed = parser.parse(WORDS, UPOS, FEATS, ["мама", None, "рама", None], probs=True)
+    assert mixed not in (with_lemmas, without)
+    assert parser.parse([], [], [], []) == []
 
 
 def test_mention_is_not_root(parser):
     # Упоминание в начале - обращение к сказуемому, даже если модель сделала его корнем: корень - другое
     # слово, знаки и символы упоминания - нового корня; без других слов, с одним символом, упоминание - корень
-    words = parser.parse_text("@ivan, привет!").words
+    words = parser.parse_text("@ivan, да!").words
     assert [(w.head, w.deprel) for w in words] == [
         (3, "vocative"),
         (3, "punct"),
@@ -165,11 +187,14 @@ def test_parse_many_matches_parse(parser):
     sentences = [
         (WORDS, UPOS, FEATS),
         ([], [], []),
-        (["Спасибо", "!"], ["INTJ", "PUNCT"], ["_", "_"]),
-        (["дом"] * 40, ["NOUN"] * 40, ["Case=Nom"] * 40),
+        (["Спасибо", "!"], ["INTJ", "PUNCT"], ["_", "_"], ["спасибо", "!"]),
+        (["дом"] * 40, ["NOUN"] * 40, ["Case=Nom"] * 40, None),
+        (WORDS, UPOS, FEATS, LEMMAS),
     ]
+    many = parser.parse_many(sentences, probs=True)
+    assert many == [parser.parse(*sentence, probs=True) for sentence in sentences]
+    assert many[0] != many[4]
     many = parser.parse_many(sentences)
-    assert many == [parser.parse(*sentence) for sentence in sentences]
     assert parser.parse_many([]) == []
     assert parser.parse_many(iter(sentences[:1])) == many[:1]
 
@@ -189,6 +214,14 @@ def test_parse_many_matches_parse(parser):
             "'PNCT' у слова 1: ожидается одна из 17",
         ),
         ((["Мама"], [""], ["_"]), ValueError, "неизвестная часть речи '' у слова 0"),
+        ((["Мама"], ["NOUN"], ["_"], ["мама", "рама"]), ValueError, "слов 1, лемм 2"),
+        ((["Мама"], ["NOUN"], ["_"], "мама"), TypeError, "lemmas: .*а не строка"),
+        ((["Мама"], ["NOUN"], ["_"], 5), TypeError, "lemmas: ожидается набор строк, а не int"),
+        (
+            (["Мама"], ["NOUN"], ["_"], [5]),
+            TypeError,
+            "lemmas: элемент 0 должен быть строкой или None, а не int",
+        ),
     ],
 )
 def test_parse_errors(parser, args, error, message):
@@ -200,8 +233,10 @@ def test_parse_errors(parser, args, error, message):
     ("sentences", "error", "message"),
     [
         (5, TypeError, "Ожидается набор предложений, а не int"),
-        (["abc"], TypeError, "Предложение 0 должно быть тройкой, а не str"),
+        (["abc"], TypeError, "Предложение 0 должно быть тройкой или четверкой, а не str"),
         ([(WORDS, UPOS)], ValueError, "получено элементов: 2"),
+        ([(WORDS, UPOS, FEATS, LEMMAS, None)], ValueError, "получено элементов: 5"),
+        ([(WORDS, UPOS, FEATS, LEMMAS[:2])], ValueError, "предложения 0 .*слов 4, лемм 2"),
         ([(WORDS, UPOS, FEATS[:2])], ValueError, "У каждого слова предложения 0 .*признаков 2"),
         (
             [(WORDS, UPOS, FEATS), (["Мама", "мыла"], ["NOUN", "verb"], ["_", "_"])],
@@ -263,14 +298,15 @@ class Sentence:
 class FakeDocument:
     """Документ по протоколу anySeg: столбцы и предложения задаются явно"""
 
-    def __init__(self, sentences, upos=None):
+    def __init__(self, sentences, upos=None, lemmas=None):
         self.forms = ["Мама", "мыла", "раму", "."]
         self.upos = upos or UPOS
+        self.lemmas = lemmas or LEMMAS
         self.sentences = sentences
         self.columns = {}
 
     def column(self, name):
-        return {"form": self.forms, "upos": self.upos, "feats": FEATS}[name]
+        return {"form": self.forms, "lemma": self.lemmas, "upos": self.upos, "feats": FEATS}[name]
 
     def set_columns(self, **columns):
         self.columns = columns
@@ -281,6 +317,19 @@ def test_annotate_protocol(parser):
     parser.annotate(document)
     assert set(document.columns) == {"head", "deprel"}
     assert len(document.columns["head"]) == 4
+
+
+def test_annotate_lemmas(parser):
+    # Леммы - из столбца lemma; без леммы (None, как у anySeg) - как у parse
+    document = FakeDocument([Sentence([0, 1, 2, 3])])
+    assert parser.annotate(document, probs=True) == [
+        (head, deprel)
+        for _, _, head, deprel in parser.parse(WORDS, UPOS, FEATS, LEMMAS, probs=True)
+    ]
+    document = FakeDocument([Sentence([0, 1, 2, 3])], lemmas=[None] * 4)
+    assert parser.annotate(document, probs=True) == [
+        (head, deprel) for _, _, head, deprel in parser.parse(WORDS, UPOS, FEATS, probs=True)
+    ]
 
 
 @pytest.mark.parametrize(
@@ -308,6 +357,9 @@ def test_annotate_bad_types(parser):
     document = FakeDocument(5)
     with pytest.raises(TypeError, match="Предложения документа должны быть набором, а не int"):
         parser.annotate(document)
+    document = FakeDocument([Sentence([0, 1, 2, 3])], lemmas=["мама", 5, "рама", "."])
+    with pytest.raises(TypeError, match="lemma: элемент 1 должен быть строкой или None, а не int"):
+        parser.annotate(document)
 
 
 def test_annotate_bad_columns(parser):
@@ -318,7 +370,10 @@ def test_annotate_bad_columns(parser):
     with pytest.raises(ValueError, match="нет частей речи"):
         parser.annotate(document)
     document = FakeDocument([Sentence([0, 1, 2])], upos=["NOUN", "VERB", "NOUN"])
-    with pytest.raises(ValueError, match="разной длины: form 4, upos 3, feats 4"):
+    with pytest.raises(ValueError, match="разной длины: form 4, lemma 4, upos 3, feats 4"):
+        parser.annotate(document)
+    document = FakeDocument([Sentence([0, 1, 2, 3])], lemmas=["мама"])
+    with pytest.raises(ValueError, match="разной длины: form 4, lemma 1, upos 4, feats 4"):
         parser.annotate(document)
 
 
@@ -331,7 +386,8 @@ def test_surrogates(parser):
 
 def test_annotate_generator_columns(parser):
     document = FakeDocument([Sentence([0, 1, 2, 3])])
-    document.column = lambda name: iter({"form": WORDS, "upos": UPOS, "feats": FEATS}[name])
+    columns = {"form": WORDS, "lemma": LEMMAS, "upos": UPOS, "feats": FEATS}
+    document.column = lambda name: iter(columns[name])
     parser.annotate(document)
     assert len(document.columns["head"]) == 4
 
@@ -369,6 +425,7 @@ def test_annotate_probs(parser):
             [word.form for word in sentence.words],
             [word.upos for word in sentence.words],
             [word.feats for word in sentence.words],
+            [word.lemma for word in sentence.words],
         )
         for sentence in document.sentences
     ]
@@ -505,6 +562,15 @@ def test_model_errors(tmp_path):
     other.write_bytes(b"not a model")
     with pytest.raises(ValueError, match="нет сигнатуры"):
         Parser(other)
+    # Модель формата 1 (ruSyntax 0.1-0.2, без лемм) не читается
+    old = tmp_path / "old.bin"
+    data = bytearray(MODEL.read_bytes())
+    data[8:12] = (1).to_bytes(4, "little")
+    old.write_bytes(bytes(data))
+    with pytest.raises(
+        ValueError, match="версия формата 1, поддерживается 2: модель обучена прежней"
+    ):
+        Parser(old)
 
 
 def test_sources(parser):
@@ -554,17 +620,19 @@ def test_rumorph_tags_match_training():
             sentences.append(words)
             words = []
     analyzer = Analyzer()
-    total = upos = feats = 0
+    total = lemmas = upos = feats = 0
     for sentence in sentences:
         best = [
             analyses[0] for analyses in analyzer.analyze_sentence([word[1] for word in sentence])
         ]
         for word, analysis in zip(sentence, best, strict=True):
             total += 1
+            lemmas += word[2] != analysis.lemma
             upos += word[3] != analysis.pos
             pairs = sorted(analysis.feats.items(), key=lambda pair: pair[0].lower())
             feats += word[5] != ("|".join(f"{name}={value}" for name, value in pairs) or "_")
     assert total > 4000
+    assert lemmas <= total * 0.005, f"леммы расходятся у {lemmas} из {total} слов"
     assert upos <= total * 0.005, f"части речи расходятся у {upos} из {total} слов"
     assert feats <= total * 0.005, f"признаки расходятся у {feats} из {total} слов"
 

@@ -150,6 +150,29 @@ def test_conllu_tagged(parser):
     assert [line.split("\t")[2] for line in lines[2:5]] == ["_", "_", "_"]
 
 
+def test_conllu_lemmas(parser):
+    # Леммы входа доходят до модели, как у annotate
+    lemmas = ["мама", "мыть", "рама"]
+    lines = TAGGED.split("\n")
+    for i, lemma in enumerate(lemmas, 2):
+        fields = lines[i].split("\t")
+        fields[2] = lemma
+        lines[i] = "\t".join(fields)
+    tagged = "\n".join(lines)
+    code, out, err = call("-i", "conllu", "--probs", data=tagged.encode())
+    assert (code, err) == (0, "")
+    expected = parser.parse(
+        ["Мама", "мыла", "раму"], ["NOUN", "VERB", "NOUN"], FEATS, lemmas, probs=True
+    )
+    rows = [line.split("\t") for line in out.splitlines()[2:5]]
+    assert [row[2] for row in rows] == lemmas
+    assert [row[9] for row in rows] == [
+        f"HeadProb={head:.4f}|DeprelProb={deprel:.4f}" for _, _, head, deprel in expected
+    ]
+    _, without, _ = call("-i", "conllu", "--probs", data=TAGGED.encode())
+    assert [line.split("\t")[9] for line in without.splitlines()[2:5]] != [row[9] for row in rows]
+
+
 def test_conllu_untagged(parser):
     # Предложение без частей речи размечает ruMorph, размеченное остается как есть
     untagged = "# newdoc id = x\n" + WORD + "\n2\tстали\t_\t_\t_\t_\t_\t_\t_\t_\n\n"
