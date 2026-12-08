@@ -28,7 +28,7 @@ The model is trained on the training parts of the treebanks [UD_Russian-Taiga](h
 
 ## Custom model { #custom }
 
-`Parser(path)` loads a model from a file of the ruSyntax format - for example, one trained by `scripts/train.py` on other data. The file is checked on loading: the signature, the format version, the checksum and the sizes of all weights. Format 2 has the lemma table; a model of format 1 (ruSyntax 0.1-0.2) does not load: train it again with `scripts/train.py` of this version. How the model was trained is in `parser.sources`, its relations in `parser.relations`.
+`Parser(path)` loads a model from a file of the ruSyntax format - for example, one trained by `scripts/train.py` on other data. The file is checked on loading: the signature, the format version, the checksum and the sizes of all weights. How the model was trained is in `parser.sources`, its relations in `parser.relations`.
 
 ## License { #license }
 

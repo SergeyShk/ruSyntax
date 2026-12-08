@@ -568,7 +568,7 @@ def test_model_errors(tmp_path):
     data[8:12] = (1).to_bytes(4, "little")
     old.write_bytes(bytes(data))
     with pytest.raises(
-        ValueError, match="версия формата 1, поддерживается 2: модель обучена прежней"
+        ValueError, match="версия формата 1, поддерживается 2: модель прежней версии ruSyntax"
     ):
         Parser(old)
 

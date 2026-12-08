@@ -106,7 +106,7 @@ pub(crate) struct Model {
     hidden: usize,
     max_feats: usize,
     words: Option<Table>,
-    /// Леммы: без леммы на входе - строка неизвестной, как при выбрасывании леммы на обучении
+    /// Леммы: без леммы на входе - строка неизвестной
     lemmas: Option<Table>,
     suffixes: Table,
     upos: Table,
