@@ -15,12 +15,14 @@ pub use error::Error;
 use kernels::BATCH;
 use model::{Input, Model};
 
-/// Слово предложения с морфологией UD; создается через [`Word::new`]
+/// Слово предложения с морфологией UD; создается через [`Word::new`], лемма - [`Word::with_lemma`]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Word<'a> {
     /// Форма слова, как в тексте
     pub form: &'a str,
+    /// Лемма, как ее ставит ruMorph; `None` и незнакомая модели лемма - строка неизвестной леммы
+    pub lemma: Option<&'a str>,
     /// Часть речи UD (`NOUN`, `VERB`, ...) - одна из 17, заглавными буквами; незнакомая модели часть речи
     /// разбирается как `X`
     pub upos: &'a str,
@@ -29,10 +31,24 @@ pub struct Word<'a> {
 }
 
 impl<'a> Word<'a> {
-    /// Слово из формы, части речи и признаков
+    /// Слово из формы, части речи и признаков, без леммы
     #[must_use]
     pub fn new(form: &'a str, upos: &'a str, feats: &'a str) -> Self {
-        Word { form, upos, feats }
+        Word {
+            form,
+            lemma: None,
+            upos,
+            feats,
+        }
+    }
+
+    /// То же слово с леммой
+    #[must_use]
+    pub fn with_lemma(self, lemma: &'a str) -> Self {
+        Word {
+            lemma: Some(lemma),
+            ..self
+        }
     }
 }
 
@@ -132,6 +148,7 @@ impl Parser {
                 (words.as_ref().iter())
                     .map(|word| Input {
                         form: word.form,
+                        lemma: word.lemma,
                         upos: word.upos,
                         feats: word.feats,
                     })
@@ -179,6 +196,7 @@ mod tests {
     const RELATIONS: [&str; 5] = ["root", "nsubj", "obj", "punct", "obl:tmod"];
 
     /// Записи модели со случайными весами: `int8` - матрицы int8 по строкам, `word_dim` 0 - без слов
+    /// и лемм (размер вложения леммы - тот же)
     fn items(layers: usize, word_dim: usize, int8: bool) -> Vec<(&'static str, Item<'static>)> {
         let (hidden, suffix_dim, tag_dim, arc, rel) = (8, 3, 4, 6, 5);
         let mut rng = Rng(0x2545_f491_4f6c_dd1d);
@@ -197,6 +215,7 @@ mod tests {
                 Item::Numbers(vec![
                     hidden as u32,
                     layers as u32,
+                    word_dim as u32,
                     word_dim as u32,
                     3,
                     4,
@@ -229,8 +248,13 @@ mod tests {
                 Item::Strings(vec!["мама", "мыть", "мыла", "рама", "раму", "."]),
             ));
             out.push(("embed.word", matrix(8, word_dim)));
+            out.push((
+                "vocab.lemmas",
+                Item::Strings(vec!["мама", "мыть", "рама", "ежик", "."]),
+            ));
+            out.push(("embed.lemma", matrix(7, word_dim)));
         }
-        let mut din = word_dim + model::SUFFIXES * suffix_dim + 2 * tag_dim;
+        let mut din = 2 * word_dim + model::SUFFIXES * suffix_dim + 2 * tag_dim;
         for layer in 0..layers {
             for direction in ["forward", "backward"] {
                 let prefix = format!("lstm.{layer}.{direction}");
@@ -263,10 +287,10 @@ mod tests {
         let w = Word::new;
         vec![
             vec![
-                w("Мама", "NOUN", "Case=Nom|Gender=Fem|Number=Sing"),
-                w("мыла", "VERB", "Gender=Fem"),
-                w("раму", "NOUN", "Case=Acc|Number=Sing"),
-                w(".", "PUNCT", "_"),
+                w("Мама", "NOUN", "Case=Nom|Gender=Fem|Number=Sing").with_lemma("мама"),
+                w("мыла", "VERB", "Gender=Fem").with_lemma("мыть"),
+                w("раму", "NOUN", "Case=Acc|Number=Sing").with_lemma("рама"),
+                w(".", "PUNCT", "_").with_lemma("."),
             ],
             vec![w("Ёлка", "PROPN", "Case=Nom|Foo=Bar"), w("", "X", "")],
             vec![w("я", "PRON", "Case=Nom")],
@@ -454,9 +478,19 @@ mod tests {
         let good = model(1, 5, false);
         assert!(format_error(b"").contains("сигнатуры"));
         assert!(format_error(b"RUSYNTAX").contains("обрезан"));
+        // Модель формата 1 (ruSyntax 0.1-0.2, без лемм) и модель новее крейта - с подсказкой, что делать
         let mut version = good.clone();
-        version[8] = 2;
-        assert!(format_error(&version).contains("версия формата 2"));
+        version[8] = 1;
+        assert_eq!(
+            format_error(&version),
+            "версия формата 1, поддерживается 2: модель прежней версии ruSyntax: возьмите \
+             data/ru-syntax.bin этой версии или обучите модель заново"
+        );
+        version[8] = 3;
+        assert!(
+            format_error(&version)
+                .ends_with("модель новее этой версии ruSyntax, обновите ruSyntax")
+        );
         let mut flipped = good.clone();
         let last = flipped.len() - 1;
         flipped[last] ^= 1;
@@ -497,8 +531,12 @@ mod tests {
         nan.push(("label.bias", Item::F32(1, 5, vec![f32::NAN; 5])));
         assert!(format_error(&file(&nan)).contains("NaN"));
         let mut config = items(1, 5, false);
-        config[0] = ("config", Item::Numbers(vec![8, 9, 5, 3, 4, 6, 5, 12]));
-        assert!(format_error(&file(&config)).contains("config"));
+        config[0] = ("config", Item::Numbers(vec![8, 9, 5, 5, 3, 4, 6, 5, 12]));
+        assert!(format_error(&file(&config)).contains("неверные размеры в config"));
+        // Config формата 1: восемь чисел, без размера леммы
+        config[0] = ("config", Item::Numbers(vec![8, 1, 5, 3, 4, 6, 5, 12]));
+        assert!(format_error(&file(&config)).contains("в config не 9 чисел"));
+        assert!(without("embed.lemma").contains("нет записи embed.lemma"));
     }
 
     #[test]
@@ -512,11 +550,49 @@ mod tests {
     }
 
     #[test]
+    fn lemma_is_read_like_form() {
+        let parser = Parser::from_bytes(&model(1, 5, false)).unwrap();
+        let embed = |lemma| {
+            (parser.model).embed(&[model::Input {
+                form: "Ежик",
+                lemma,
+                upos: "NOUN",
+                feats: "_",
+            }])
+        };
+        // Лемма приводится к ключу, как форма: регистр, «ё», знаки ударения
+        assert_eq!(embed(Some("Ёжик")), embed(Some("ежик")));
+        assert_eq!(embed(Some("е\u{301}жик")), embed(Some("ежик")));
+        // Незнакомая лемма и лемма не задана - строка неизвестной
+        assert_eq!(embed(Some("зверь")), embed(None));
+        assert_ne!(embed(Some("ежик")), embed(None));
+        // Без таблицы лемм лемма не читается
+        let parser = Parser::from_bytes(&model(1, 0, false)).unwrap();
+        let word = Word::new("Ежик", "NOUN", "_");
+        assert_eq!(
+            parser.parse(&[word]),
+            parser.parse(&[word.with_lemma("ежик")])
+        );
+    }
+
+    #[test]
+    fn with_lemma_keeps_the_word() {
+        let word = Word::new("мыла", "VERB", "Tense=Past");
+        assert_eq!(word.lemma, None);
+        let with = word.with_lemma("мыть");
+        assert_eq!(
+            (with.form, with.lemma, with.upos, with.feats),
+            ("мыла", Some("мыть"), "VERB", "Tense=Past")
+        );
+    }
+
+    #[test]
     fn unknown_upos_is_parsed_as_x() {
         let parser = Parser::from_bytes(&model(1, 5, false)).unwrap();
         let embed = |upos| {
             (parser.model).embed(&[model::Input {
                 form: "мама",
+                lemma: None,
                 upos,
                 feats: "_",
             }])

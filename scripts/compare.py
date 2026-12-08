@@ -26,7 +26,7 @@
     для default_accurate - коммит снимка Hugging Face (`BERT`).
 
     Каждая система разбирает наборы в двух режимах. tok - эталонные токены и границы
-    предложений, своя морфология системы (у ruSyntax - теги ruMorph с контекстом). raw - сырой
+    предложений, своя морфология системы (у ruSyntax - леммы и теги ruMorph с контекстом). raw - сырой
     текст: `# text` предложений через пробел, абзацы (`# newpar`, `# newdoc`) через пустую
     строку; система получает текст по абзацам и делит его сама (у ruSyntax - parse_text: anySeg
     и ruMorph). Вершины, не образующие дерево с одним корнем, чинятся (`repair`), число правок
@@ -36,7 +36,7 @@
 
     Скорость мерится после качества, каждая система - в отдельном процессе в один поток:
     слов в секунду на эталонных токенах SynTagRus test без загрузки, лучший из двух прогонов
-    (у ruSyntax - вместе с тегами ruMorph; у медленных систем - первые предложения, `SPEED_WORDS`),
+    (у ruSyntax - вместе с леммами и тегами ruMorph; у медленных систем - первые предложения, `SPEED_WORDS`),
     время импорта и загрузки (вместе с разбором первого предложения: часть систем загружается
     при первом разборе), пик памяти процесса (RSS) и load average до и после замера.
 
@@ -469,7 +469,7 @@ def feats_string(feats: dict[str, str]) -> str:
 
 
 def rusyntax_system(data: Path, threads: int | None) -> System:
-    """ruSyntax: теги ruMorph с контекстом и разбор; сырой текст - parse_text"""
+    """ruSyntax: леммы и теги ruMorph с контекстом и разбор; сырой текст - parse_text"""
     from rumorph import Analyzer
 
     from rusyntax import Parser
@@ -481,8 +481,8 @@ def rusyntax_system(data: Path, threads: int | None) -> System:
         batch = []
         for sentence in text:
             best = [analyses[0] for analyses in morph.analyze_sentence(sentence.words)]
-            pos = [a.pos for a in best]
-            batch.append((sentence.words, pos, [feats_string(a.feats) for a in best]))
+            feats = [feats_string(a.feats) for a in best]
+            batch.append((sentence.words, [a.pos for a in best], feats, [a.lemma for a in best]))
         return parser.parse_many(batch)
 
     def raw(paragraphs: list[str]) -> list[list[Word]]:

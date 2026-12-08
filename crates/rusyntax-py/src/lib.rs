@@ -178,12 +178,12 @@ fn type_error(message: &str, value: &Bound<'_, PyAny>) -> PyErr {
     PyTypeError::new_err(format!("{message}, а не {name}"))
 }
 
-/// Строки элементов набора: `item(номер, элемент)`
-fn collect(
+/// Значения элементов набора строк: `item(номер, элемент)`
+fn collect<T>(
     value: &Bound<'_, PyAny>,
     what: &str,
-    mut item: impl FnMut(usize, Bound<'_, PyAny>) -> PyResult<String>,
-) -> PyResult<Vec<String>> {
+    mut item: impl FnMut(usize, Bound<'_, PyAny>) -> PyResult<T>,
+) -> PyResult<Vec<T>> {
     if value.is_instance_of::<PyString>() {
         return Err(PyTypeError::new_err(format!(
             "{what}: ожидается набор строк, а не строка - передайте список"
@@ -212,6 +212,22 @@ fn strings(value: &Bound<'_, PyAny>, what: &str, none: Option<&str>) -> PyResult
     collect(value, what, |number, item| match none {
         Some(none) if item.is_none() => Ok(none.to_owned()),
         _ => string(&item, what, number),
+    })
+}
+
+/// Леммы слов: строки или `None` - лемма неизвестна
+fn lemmas(value: &Bound<'_, PyAny>, what: &str) -> PyResult<Vec<Option<String>>> {
+    collect(value, what, |number, item| {
+        if item.is_none() {
+            return Ok(None);
+        }
+        let text = item.cast::<PyString>().map_err(|_| {
+            type_error(
+                &format!("{what}: элемент {number} должен быть строкой или None"),
+                &item,
+            )
+        })?;
+        lossy(text).map(Some)
     })
 }
 
@@ -282,14 +298,15 @@ fn check_upos(upos: &[String], sentence: Option<usize>) -> PyResult<()> {
     }
 }
 
-/// Слова одного предложения: формы, части речи и признаки одной длины
-type Sentence = (Vec<String>, Vec<String>, Vec<String>);
+/// Слова одного предложения: формы, части речи, признаки и леммы одной длины
+type Sentence = (Vec<String>, Vec<String>, Vec<String>, Vec<Option<String>>);
 
 /// Слова предложения; `number` - номер предложения в `parse_many` для сообщений об ошибках
 fn sentence(
     words: &Bound<'_, PyAny>,
     upos: &Bound<'_, PyAny>,
     feats: &Bound<'_, PyAny>,
+    lemmas: Option<&Bound<'_, PyAny>>,
     number: Option<usize>,
 ) -> PyResult<Sentence> {
     let words = strings(words, "words", None)?;
@@ -304,8 +321,20 @@ fn sentence(
             feats.len()
         )));
     }
+    let lemmas = match lemmas.filter(|lemmas| !lemmas.is_none()) {
+        None => vec![None; words.len()],
+        Some(lemmas) => self::lemmas(lemmas, "lemmas")?,
+    };
+    if lemmas.len() != words.len() {
+        return Err(PyValueError::new_err(format!(
+            "У каждого слова{} должна быть лемма или None: слов {}, лемм {}",
+            of_sentence(number),
+            words.len(),
+            lemmas.len()
+        )));
+    }
     check_upos(&upos, number)?;
-    Ok((words, upos, feats))
+    Ok((words, upos, feats, lemmas))
 }
 
 /// Разбор предложений без GIL кусками по `CHUNK`: между ними срабатывает Ctrl+C. Вывод - вершина
@@ -320,9 +349,14 @@ fn parse_all<'p>(
         let parsed = py.detach(|| {
             let words: Vec<Vec<rusyntax::Word<'_>>> = chunk
                 .iter()
-                .map(|(forms, upos, feats)| {
-                    (forms.iter().zip(upos).zip(feats))
-                        .map(|((form, upos), feats)| rusyntax::Word::new(form, upos, feats))
+                .map(|(forms, upos, feats, lemmas)| {
+                    (forms.iter().zip(upos).zip(feats).zip(lemmas))
+                        .map(|(((form, upos), feats), lemma)| {
+                            let word = rusyntax::Word::new(form, upos, feats);
+                            lemma
+                                .as_deref()
+                                .map_or(word, |lemma| word.with_lemma(lemma))
+                        })
                         .collect()
                 })
                 .collect();
@@ -338,8 +372,8 @@ fn parse_all<'p>(
 ///
 /// Описание:
 ///     Для каждого слова предложения находит вершину (номер слова с 1, 0 - корень) и тип связи
-///     Universal Dependencies. На входе - слова с частью речи и признаками UD (как их ставит
-///     ruMorph); путь от текста - parse_text (anySeg и ruMorph). Без path - модель пакета,
+///     Universal Dependencies. На входе - слова с частью речи, признаками UD и леммой (как их
+///     ставит ruMorph); путь от текста - parse_text (anySeg и ruMorph). Без path - модель пакета,
 ///     обученная на трибанках UD Taiga, GSD и Poetry (CC BY-SA 4.0). Анализатор не меняется
 ///     при разборе: его можно разделять между потоками
 ///
@@ -448,10 +482,12 @@ impl Parser {
         }
         check_upos(&upos, None)?;
         let feats = feats(&column("feats")?)?;
-        if upos.len() != forms.len() || feats.len() != forms.len() {
+        let lemmas = lemmas(&column("lemma")?, "lemma")?;
+        if upos.len() != forms.len() || feats.len() != forms.len() || lemmas.len() != forms.len() {
             return Err(PyValueError::new_err(format!(
-                "Столбцы документа разной длины: form {}, upos {}, feats {}",
+                "Столбцы документа разной длины: form {}, lemma {}, upos {}, feats {}",
                 forms.len(),
+                lemmas.len(),
                 upos.len(),
                 feats.len()
             )));
@@ -493,7 +529,8 @@ impl Parser {
             sentences.push((
                 forms[range.clone()].to_vec(),
                 upos[range.clone()].to_vec(),
-                feats[range].to_vec(),
+                feats[range.clone()].to_vec(),
+                lemmas[range].to_vec(),
             ));
             next = start + count;
         }
@@ -621,8 +658,9 @@ impl Parser {
     ///
     /// Описание:
     ///     Вершина и связь каждого слова в том же порядке; у пустого предложения - пустой
-    ///     список. Части речи и признаки - разметки UD, как у ruMorph; незнакомые модели
-    ///     признаки пропускаются. Разбор идет без GIL
+    ///     список. Части речи, признаки и леммы - разметки UD, как у ruMorph; незнакомые модели
+    ///     признаки пропускаются. Без леммы модель разбирает слово как с незнакомой леммой.
+    ///     Разбор идет без GIL
     ///
     /// Аргументы:
     ///     words (Iterable[str]): Формы слов
@@ -630,6 +668,8 @@ impl Parser {
     ///     feats (Iterable[str | Mapping[str, str] | None]): Признаки в записи CoNLL-U
     ///         (Case=Nom|Number=Sing) или словарем, как feats у ruMorph; `_`, пустая строка,
     ///         пустой словарь и None - без признаков
+    ///     lemmas (Iterable[str | None] | None): Леммы слов, как lemma у ruMorph; None - без
+    ///         леммы
     ///     probs (bool): Добавить вероятности вершины и типа связи по модели
     ///
     /// Вывод:
@@ -641,20 +681,20 @@ impl Parser {
     ///         предложения - 1)
     ///
     /// Исключения:
-    ///     ValueError: Если длины words, upos и feats не совпадают или часть речи не из 17
-    ///         частей речи UD
+    ///     ValueError: Если длины words, upos, feats и lemmas не совпадают или часть речи не
+    ///         из 17 частей речи UD
     ///     TypeError: Если вход - не набор строк или probs не bool
     ///
     /// Пример использования:
     ///     >>> parser = Parser()
-    ///     >>> parser.parse(["Спасибо", "!"], ["INTJ", "PUNCT"], [None, None])
+    ///     >>> parser.parse(["Спасибо", "!"], ["INTJ", "PUNCT"], [None, None], ["спасибо", "!"])
     ///     [(0, 'root'), (1, 'punct')]
     ///     >>> [(head, deprel, round(p, 3), round(q, 3)) for head, deprel, p, q in
     ///     ...  parser.parse(["Спасибо", "!"], ["INTJ", "PUNCT"], [None, None], probs=True)]
     ///     [(0, 'root', 1.0, 1.0), (1, 'punct', 1.0, 1.0)]
     #[pyo3(
-        signature = (words, upos, feats, *, probs = None),
-        text_signature = "($self, words, upos, feats, *, probs=False)"
+        signature = (words, upos, feats, lemmas = None, *, probs = None),
+        text_signature = "($self, words, upos, feats, lemmas=None, *, probs=False)"
     )]
     fn parse<'py>(
         &self,
@@ -662,10 +702,11 @@ impl Parser {
         words: &Bound<'py, PyAny>,
         upos: &Bound<'py, PyAny>,
         feats: &Bound<'py, PyAny>,
+        lemmas: Option<&Bound<'py, PyAny>>,
         probs: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyList>> {
         let probs = flag(probs, "probs")?;
-        let sentence = sentence(words, upos, feats, None)?;
+        let sentence = sentence(words, upos, feats, lemmas, None)?;
         let relations = parse_all(py, &self.parser, &[sentence])?;
         self.named(py, relations.first().map_or(&[], Vec::as_slice), probs)
     }
@@ -677,8 +718,8 @@ impl Parser {
     ///     разбираются по четыре сразу. Разбор идет без GIL
     ///
     /// Аргументы:
-    ///     sentences (Iterable[tuple[Iterable[str], Iterable[str], Iterable[str | Mapping[str, str] | None]]]):
-    ///         Предложения - тройки (формы, части речи, признаки), как у parse
+    ///     sentences (Iterable[tuple]): Предложения - тройки (формы, части речи, признаки)
+    ///         или четверки (формы, части речи, признаки, леммы), как у parse
     ///     probs (bool): Добавить вероятности вершины и типа связи, как у parse
     ///
     /// Вывод:
@@ -686,8 +727,8 @@ impl Parser {
     ///         как у parse
     ///
     /// Исключения:
-    ///     ValueError: Если у предложения не три набора, их длины не совпадают или часть
-    ///         речи не из 17 частей речи UD
+    ///     ValueError: Если у предложения не три или четыре набора, их длины не совпадают или
+    ///         часть речи не из 17 частей речи UD
     ///     TypeError: Если вход - не набор строк или probs не bool
     ///
     /// Пример использования:
@@ -716,18 +757,23 @@ impl Parser {
                 }
                 _ => {
                     return Err(type_error(
-                        &format!("Предложение {number} должно быть тройкой"),
+                        &format!("Предложение {number} должно быть тройкой или четверкой"),
                         &item,
                     ));
                 }
             };
-            let [words, upos, feats] = parts.as_slice() else {
-                return Err(PyValueError::new_err(format!(
-                    "Предложение {number}: ожидается тройка (формы, части речи, признаки), получено элементов: {}",
-                    parts.len()
-                )));
+            let (words, upos, feats, lemmas) = match parts.as_slice() {
+                [words, upos, feats] => (words, upos, feats, None),
+                [words, upos, feats, lemmas] => (words, upos, feats, Some(lemmas)),
+                _ => {
+                    return Err(PyValueError::new_err(format!(
+                        "Предложение {number}: ожидается тройка (формы, части речи, признаки) или \
+                         четверка с леммами, получено элементов: {}",
+                        parts.len()
+                    )));
+                }
             };
-            parsed.push(sentence(words, upos, feats, Some(number))?);
+            parsed.push(sentence(words, upos, feats, lemmas, Some(number))?);
         }
         (parse_all(py, &self.parser, &parsed)?.iter())
             .map(|relations| self.named(py, relations, probs))
@@ -738,8 +784,9 @@ impl Parser {
     ///
     /// Описание:
     ///     Заполняет столбцы head и deprel слов документа; прежние значения заменяются. Части
-    ///     речи и признаки берутся из столбцов upos и feats: документ должен быть разобран
-    ///     морфологически, например rumorph.Analyzer().annotate(document). Документ -
+    ///     речи, признаки и леммы берутся из столбцов upos, feats и lemma: документ должен быть
+    ///     разобран морфологически, например rumorph.Analyzer().annotate(document); слово без
+    ///     леммы разбирается, как у parse. Документ -
     ///     anyseg.Document или объект с теми же column, sentences (у предложения - words,
     ///     у слова - index) и set_columns. Расширенный граф (столбец deps) и пустые узлы
     ///     не меняются. Разбор идет без GIL

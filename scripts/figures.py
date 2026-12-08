@@ -97,6 +97,7 @@ class Numpy:
             "hidden",
             "layers",
             "word_dim",
+            "lemma_dim",
             "suffix_dim",
             "tag_dim",
             "arc_dim",
@@ -106,18 +107,21 @@ class Numpy:
         self.config = dict(zip(keys, self.e["config"], strict=True))
         self.index = {
             name: {text: i + 2 for i, text in enumerate(self.e[f"vocab.{name}"])}
-            for name in ("words", "suffixes", "upos", "feats")
+            for name in ("words", "lemmas", "suffixes", "upos", "feats")
         }
 
     def row(self, table: str, matrix: str, key: str | None) -> np.ndarray:
         return self.e[f"embed.{matrix}"][1 if key is None else self.index[table].get(key, 1)]
 
-    def embed(self, forms: list[str], upos: list[str], feats: list[str]) -> np.ndarray:
+    def embed(
+        self, forms: list[str], lemmas: list[str], upos: list[str], feats: list[str]
+    ) -> np.ndarray:
         rows = []
         for i in range(len(forms) + 1):
             form = None if i == 0 else forms[i - 1].lower().replace("ё", "е")
+            lemma = None if i == 0 else lemmas[i - 1].lower().replace("ё", "е")
             word = "^" + (form or "")
-            parts = [self.row("words", "word", form)]
+            parts = [self.row("words", "word", form), self.row("lemmas", "lemma", lemma)]
             parts += [
                 self.row("suffixes", "suffix", None if form is None else f"{k}:{word[-k:]}")
                 for k in range(1, 5)
@@ -152,20 +156,21 @@ class Numpy:
         return np.where(y > 0, y, 0.1 * y)
 
     def head_probabilities(
-        self, forms: list[str], upos: list[str], feats: list[str]
+        self, forms: list[str], lemmas: list[str], upos: list[str], feats: list[str]
     ) -> np.ndarray:
         """
         Вероятности вершин: строка - слово (с 1), столбец - кандидат (0 - корень)
 
         Аргументы:
             forms (list[str]): Формы
+            lemmas (list[str]): Леммы
             upos (list[str]): Части речи
             feats (list[str]): Признаки
 
         Вывод:
             np.ndarray: Матрица n × (n + 1)
         """
-        x = self.embed(forms, upos, feats)
+        x = self.embed(forms, lemmas, upos, feats)
         for layer in range(self.config["layers"]):
             x = np.concatenate(
                 [
@@ -232,7 +237,7 @@ TEXTS = {
         ),
         "root": "ROOT",
         "model": (
-            ("форма", "окончания 1-4", "UPOS", "признаки"),
+            ("форма", "лемма", "окончания 1-4", "UPOS", "признаки"),
             "вектор слова",
             "BiLSTM {layers} × {hidden}, в обе стороны: {out} на слово",
             ("MLP вершины: {arc} и {arc}", "MLP связи: {rel} и {rel}"),
@@ -299,7 +304,7 @@ TEXTS = {
         ),
         "root": "ROOT",
         "model": (
-            ("form", "endings 1-4", "UPOS", "features"),
+            ("form", "lemma", "endings 1-4", "UPOS", "features"),
             "word vector",
             "BiLSTM {layers} × {hidden}, both directions: {out} per word",
             ("head MLP: {arc} and {arc}", "relation MLP: {rel} and {rel}"),
@@ -509,7 +514,7 @@ def types(lang: str, count: int) -> str:
 def draw_model(model: Numpy, lang: str, labels: int, params: float) -> None:
     c = model.config
     t = TEXTS[lang]["model"]
-    din = c["word_dim"] + 4 * c["suffix_dim"] + 2 * c["tag_dim"]
+    din = c["word_dim"] + c["lemma_dim"] + 4 * c["suffix_dim"] + 2 * c["tag_dim"]
     fmt = {
         "layers": c["layers"],
         "hidden": c["hidden"],
@@ -521,12 +526,18 @@ def draw_model(model: Numpy, lang: str, labels: int, params: float) -> None:
         "params": f"{params:.1f}".replace(".", "," if lang == "ru" else "."),
     }
     w, body = 880, []
-    dims = (str(c["word_dim"]), f"4 × {c['suffix_dim']}", str(c["tag_dim"]), f"Σ {c['tag_dim']}")
+    dims = (
+        str(c["word_dim"]),
+        str(c["lemma_dim"]),
+        f"4 × {c['suffix_dim']}",
+        str(c["tag_dim"]),
+        f"Σ {c['tag_dim']}",
+    )
     for k, (name, dim) in enumerate(zip(t[0], dims, strict=True)):
-        x = 40 + k * 205
-        body += box(x, 20, 185, 54, "", "white")
-        body += [text(x + 92, 43, name, 15), text(x + 92, 63, dim, 13, MUTED)]
-        body += down(x + 92, 74, 104)
+        x = 40 + k * 164
+        body += box(x, 20, 144, 54, "", "white")
+        body += [text(x + 72, 43, name, 15), text(x + 72, 63, dim, 13, MUTED)]
+        body += down(x + 72, 74, 104)
     body += box(40, 104, 800, 40, f"{t[1]}: {din}")
     body += down(440, 144, 172)
     body += box(40, 172, 800, 44, t[2].format(**fmt), DARK, "white", 16)
@@ -604,6 +615,7 @@ def tagged(parser: Parser, text: str) -> list[dict]:
     return [
         {
             "form": w.form,
+            "lemma": w.lemma,
             "upos": w.upos,
             "feats": w.feats or "_",
             "head": w.head,
@@ -620,6 +632,7 @@ def main() -> None:
     example, ambiguous = tagged(parser, EXAMPLE), tagged(parser, AMBIGUOUS)
     probs = model.head_probabilities(
         [w["form"] for w in ambiguous],
+        [w["lemma"] for w in ambiguous],
         [w["upos"] for w in ambiguous],
         [w["feats"] for w in ambiguous],
     )

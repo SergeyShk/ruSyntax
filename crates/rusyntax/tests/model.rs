@@ -13,8 +13,8 @@ fn data(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Слова предложения (форма, UPOS, признаки) и вершины со связями PyTorch
-type Sentence = (Vec<(String, String, String)>, Vec<(usize, String)>);
+/// Слова предложения (форма, лемма, UPOS, признаки) и вершины со связями PyTorch
+type Sentence = (Vec<[String; 4]>, Vec<(usize, String)>);
 
 /// Предложения файла сверки
 fn check() -> Vec<Sentence> {
@@ -29,7 +29,7 @@ fn check() -> Vec<Sentence> {
             continue;
         }
         let cols: Vec<&str> = line.split('\t').collect();
-        words.push((cols[1].to_owned(), cols[3].to_owned(), cols[5].to_owned()));
+        words.push([1, 2, 3, 5].map(|col| cols[col].to_owned()));
         parse.push((cols[6].parse().expect("вершина"), cols[7].to_owned()));
     }
     out
@@ -49,7 +49,7 @@ fn model_matches_pytorch() {
         .map(|(words, _)| {
             words
                 .iter()
-                .map(|(form, upos, feats)| Word::new(form, upos, feats))
+                .map(|[form, lemma, upos, feats]| Word::new(form, upos, feats).with_lemma(lemma))
                 .collect()
         })
         .collect();

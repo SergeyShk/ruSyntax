@@ -11,6 +11,11 @@ __version__: str
 
 # Признаки слова: запись CoNLL-U, словарь «признак - значение» (как feats у ruMorph) или None
 _Feats = str | Mapping[str, str] | None
+# Предложение parse_many: формы, части речи, признаки и, если есть, леммы
+_Parts = (
+    tuple[Iterable[str], Iterable[str], Iterable[_Feats]]
+    | tuple[Iterable[str], Iterable[str], Iterable[_Feats], Iterable[str | None] | None]
+)
 
 class _Word(Protocol):
     @property
@@ -55,6 +60,7 @@ class Parser:
         words: Iterable[str],
         upos: Iterable[str],
         feats: Iterable[_Feats],
+        lemmas: Iterable[str | None] | None = None,
         *,
         probs: Literal[False] = False,
     ) -> list[tuple[int, str]]: ...
@@ -64,6 +70,7 @@ class Parser:
         words: Iterable[str],
         upos: Iterable[str],
         feats: Iterable[_Feats],
+        lemmas: Iterable[str | None] | None = None,
         *,
         probs: Literal[True],
     ) -> list[tuple[int, str, float, float]]: ...
@@ -73,27 +80,28 @@ class Parser:
         words: Iterable[str],
         upos: Iterable[str],
         feats: Iterable[_Feats],
+        lemmas: Iterable[str | None] | None = None,
         *,
         probs: bool,
     ) -> list[tuple[int, str]] | list[tuple[int, str, float, float]]: ...
     @overload
     def parse_many(
         self,
-        sentences: Iterable[tuple[Iterable[str], Iterable[str], Iterable[_Feats]]],
+        sentences: Iterable[_Parts],
         *,
         probs: Literal[False] = False,
     ) -> list[list[tuple[int, str]]]: ...
     @overload
     def parse_many(
         self,
-        sentences: Iterable[tuple[Iterable[str], Iterable[str], Iterable[_Feats]]],
+        sentences: Iterable[_Parts],
         *,
         probs: Literal[True],
     ) -> list[list[tuple[int, str, float, float]]]: ...
     @overload
     def parse_many(
         self,
-        sentences: Iterable[tuple[Iterable[str], Iterable[str], Iterable[_Feats]]],
+        sentences: Iterable[_Parts],
         *,
         probs: bool,
     ) -> list[list[tuple[int, str]]] | list[list[tuple[int, str, float, float]]]: ...

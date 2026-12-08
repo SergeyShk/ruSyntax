@@ -118,14 +118,14 @@ dependencies = [
 
 [[package]]
 name = "rusyntax"
-version = "0.3.0-dev.5"
+version = "0.3.0-dev.6"
 dependencies = [
  "crc32fast",
 ]
 
 [[package]]
 name = "rusyntax-py"
-version = "0.3.0-dev.5"
+version = "0.3.0-dev.6"
 dependencies = [
  "pyo3",
  "rusyntax",

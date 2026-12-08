@@ -110,12 +110,12 @@ An abbreviation the segmenter does not know splits the sentence; your own segmen
 annotate(document, *, probs=False)
 ```
 
-Fills the `head` and `deprel` columns of an anySeg document; the previous values are replaced. The parts of speech and features come from the `upos` and `feats` columns, so the document gets its morphology first - usually with `rumorph.Analyzer().annotate(document)`. The document is an `anyseg.Document` or an object with the same interface: `column(name)`, `sentences` (a sentence has `words`, a word has `index`) and `set_columns`. The enhanced graph (the `deps` column) and the empty nodes of a CoNLL-U document are not changed. With `probs=True` it returns the [probabilities](#probs) of the head and relation of every word of the document in order - a list of pairs `(head_prob, deprel_prob)`, and `None` otherwise. Parsing runs without the GIL.
+Fills the `head` and `deprel` columns of an anySeg document; the previous values are replaced. The lemmas, parts of speech and features come from the `lemma`, `upos` and `feats` columns, so the document gets its morphology first - usually with `rumorph.Analyzer().annotate(document)`; a word without a lemma is parsed as in [`parse`](#parse). The document is an `anyseg.Document` or an object with the same interface: `column(name)`, `sentences` (a sentence has `words`, a word has `index`) and `set_columns`. The enhanced graph (the `deps` column) and the empty nodes of a CoNLL-U document are not changed. With `probs=True` it returns the [probabilities](#probs) of the head and relation of every word of the document in order - a list of pairs `(head_prob, deprel_prob)`, and `None` otherwise. Parsing runs without the GIL.
 
 Exceptions:
 
 - `ValueError` - a word has no part of speech, a part of speech is not one of the 17 UD parts of speech, or the sentences of the document do not follow each other over all its words;
-- `TypeError` - this is not a document (`parse_text` parses a text), the columns of the document are not strings, a word number is not an integer, or `probs` is not a bool.
+- `TypeError` - this is not a document (`parse_text` parses a text), the columns of the document are not strings (a lemma is a string or `None`), a word number is not an integer, or `probs` is not a bool.
 
 === "Code"
 
@@ -138,21 +138,22 @@ Exceptions:
 ### Parsing a sentence { #parse }
 
 ``` {.python .signature}
-parse(words, upos, feats, *, probs=False)
+parse(words, upos, feats, lemmas=None, *, probs=False)
 ```
 
-The head and relation of every word of the sentence in the same order; an empty sentence gives an empty list. The words come with their part of speech and features in the UD annotation - as ruMorph gives them. The part of speech is one of the 17 UD parts of speech in capitals (`NOUN`, `VERB`, `X`): with other tags, lowercase or OpenCorpora ones for example, the model would parse almost at random, so they are an error. The features are a CoNLL-U field (`Case=Nom|Number=Sing`) or a dictionary, like `feats` of a ruMorph analysis; `_`, an empty string, an empty dictionary or `None` mean no features. Features unknown to the model are skipped. Without features LAS on dev is 2.2 points lower, with only case, gender and number 0.9 lower. Parsing runs without the GIL.
+The head and relation of every word of the sentence in the same order; an empty sentence gives an empty list. The words come with their part of speech, features and lemma in the UD annotation - as ruMorph gives them. The part of speech is one of the 17 UD parts of speech in capitals (`NOUN`, `VERB`, `X`): with other tags, lowercase or OpenCorpora ones for example, the model would parse almost at random, so they are an error. The features are a CoNLL-U field (`Case=Nom|Number=Sing`) or a dictionary, like `feats` of a ruMorph analysis; `_`, an empty string, an empty dictionary or `None` mean no features. Features unknown to the model are skipped. Without features LAS on dev is 2.1 points lower, with only case, gender and number 0.8 lower. The lemma is like `lemma` of a ruMorph analysis; it is read like the form: case, «ё» and stress marks do not matter. A word without a lemma (`lemmas=None` or `None` for the word) is parsed like a word with a lemma unknown to the model; without lemmas LAS on dev is 0.4 points lower. Parsing runs without the GIL.
 
 | Parameter | Type | Description |
 | :-------- | :--- | :---------- |
 | `words` | `Iterable[str]` | The word forms |
 | `upos` | `Iterable[str]` | The UD parts of speech |
 | `feats` | `Iterable[str \| Mapping[str, str] \| None]` | The UD features of every word |
+| `lemmas` | `Iterable[str \| None]` / `None` | The lemmas of the words; no lemmas by default |
 | `probs` | `bool` | Add the [probabilities](#probs) of the head and the relation: quadruples instead of pairs |
 
 Exceptions:
 
-- `ValueError` - the lengths of `words`, `upos` and `feats` differ, or a part of speech is not one of the 17 UD parts of speech;
+- `ValueError` - the lengths of `words`, `upos`, `feats` and `lemmas` differ, or a part of speech is not one of the 17 UD parts of speech;
 - `TypeError` - the input is not a collection of strings (a string instead of a list is an error too) or `probs` is not a bool.
 
 === "Code"
@@ -166,6 +167,7 @@ Exceptions:
             "Aspect=Imp|Mood=Ind|Number=Sing|Person=1|Tense=Pres|VerbForm=Fin|Voice=Act",
             "Animacy=Inan|Case=Acc|Gender=Fem|Number=Sing",
         ],
+        ["я", "читать", "книга"],
     )
     ```
 
@@ -175,7 +177,7 @@ Exceptions:
     [(2, 'nsubj'), (0, 'root'), (2, 'obj')]
     ```
 
-If the text is already split into words, ruMorph gives them the morphology in context: the first analysis of every word is the one its context model picked.
+If the text is already split into words, ruMorph gives them the lemma and morphology in context: the first analysis of every word is the one its context model picked.
 
 === "Code"
 
@@ -184,7 +186,7 @@ If the text is already split into words, ruMorph gives them the morphology in co
 
     words = ["Кошка", "спала", "на", "крыльце", "."]
     best = [analyses[0] for analyses in Analyzer().analyze_sentence(words)]
-    parser.parse(words, [a.pos for a in best], [a.feats for a in best])
+    parser.parse(words, [a.pos for a in best], [a.feats for a in best], [a.lemma for a in best])
     ```
 
 === "Result"
@@ -199,9 +201,9 @@ If the text is already split into words, ruMorph gives them the morphology in co
 parse_many(sentences, *, probs=False)
 ```
 
-The same as `parse` for every sentence, but faster: sentences of close lengths are parsed four at a time. A sentence is a triple (forms, parts of speech, features); `probs=True` adds the [probabilities](#probs), as in `parse`. Parsing runs without the GIL in chunks of 256 sentences; Ctrl+C works between them.
+The same as `parse` for every sentence, but faster: sentences of close lengths are parsed four at a time. A sentence is a triple (forms, parts of speech, features) or a quadruple (forms, parts of speech, features, lemmas); `probs=True` adds the [probabilities](#probs), as in `parse`. Parsing runs without the GIL in chunks of 256 sentences; Ctrl+C works between them.
 
-Exceptions: `ValueError` - a sentence is not three collections, their lengths differ, or a part of speech is not one of the 17 UD parts of speech; `TypeError` - the input is not a collection of strings or `probs` is not a bool.
+Exceptions: `ValueError` - a sentence is not three or four collections, their lengths differ, or a part of speech is not one of the 17 UD parts of speech; `TypeError` - the input is not a collection of strings or `probs` is not a bool.
 
 === "Code"
 
@@ -209,7 +211,7 @@ Exceptions: `ValueError` - a sentence is not three collections, their lengths di
     parser.parse_many(
         [
             (["Привет", "!"], ["INTJ", "PUNCT"], [None, None]),
-            (["Идет", "дождь"], ["VERB", "NOUN"], ["_", "Case=Nom"]),
+            (["Идет", "дождь"], ["VERB", "NOUN"], ["_", "Case=Nom"], ["идти", "дождь"]),
         ]
     )
     ```
@@ -222,14 +224,16 @@ Exceptions: `ValueError` - a sentence is not three collections, their lengths di
 
 ## Probabilities { #probs }
 
-With `probs=True` (`parse`, `parse_many`, `annotate`, `parse_text`, and `--probs` of the command) every word has, besides its head and relation, two probabilities from the model: `head_prob` of the head among all the words of the sentence and the root (in a sentence longer than 1024 words, among the candidates of the [window](#tree) and the head given by building the tree), and `deprel_prob` of the relation given this head among the relations other than `root`; the `root` relation of the root and the `vocative` relation of a mention `@name` at the start of a sentence are set by the [rule](#tree), and their probability is 1. Their product is the probability that the relation is right as a whole. The probabilities tell reliable relations from doubtful ones: on dev Taiga, GSD and SynTagRus the head is right for 98-99 % of the words with `head_prob` from 0.99 (50-66 % of the words), and for about 40 % below 0.5 (3-8 % of the words). The probabilities are local - per word, not per tree - and slightly high: the mean `head_prob` is 2-5 points above the share of right heads, and their product 3-8 points above the share of right relations.
+With `probs=True` (`parse`, `parse_many`, `annotate`, `parse_text`, and `--probs` of the command) every word has, besides its head and relation, two probabilities from the model: `head_prob` of the head among all the words of the sentence and the root (in a sentence longer than 1024 words, among the candidates of the [window](#tree) and the head given by building the tree), and `deprel_prob` of the relation given this head among the relations other than `root`; the `root` relation of the root and the `vocative` relation of a mention `@name` at the start of a sentence are set by the [rule](#tree), and their probability is 1. Their product is the probability that the relation is right as a whole. The probabilities tell reliable relations from doubtful ones: on dev Taiga, GSD and SynTagRus the head is right for 98-99 % of the words with `head_prob` from 0.99 (52-69 % of the words), and for about 40 % below 0.5 (3-8 % of the words). The probabilities are local - per word, not per tree - and slightly high: the mean `head_prob` is 2-5 points above the share of right heads, and their product 3-7 points above the share of right relations.
 
 === "Code"
 
     ``` python
     words = ["Я", "видел", "девочку", "с", "биноклем", "."]
     best = [analyses[0] for analyses in Analyzer().analyze_sentence(words)]
-    relations = parser.parse(words, [a.pos for a in best], [a.feats for a in best], probs=True)
+    relations = parser.parse(
+        words, [a.pos for a in best], [a.feats for a in best], [a.lemma for a in best], probs=True
+    )
     [
         (word, head, deprel, round(p, 2), round(q, 2))
         for word, (head, deprel, p, q) in zip(words, relations)
@@ -239,12 +243,12 @@ With `probs=True` (`parse`, `parse_many`, `annotate`, `parse_text`, and `--probs
 === "Result"
 
     ```
-    [('Я', 2, 'nsubj', 1.0, 1.0), ('видел', 0, 'root', 1.0, 1.0), ('девочку', 2, 'obj', 1.0, 1.0), ('с', 5, 'case', 1.0, 1.0), ('биноклем', 2, 'obl', 0.59, 1.0), ('.', 2, 'punct', 1.0, 1.0)]
+    [('Я', 2, 'nsubj', 1.0, 1.0), ('видел', 0, 'root', 1.0, 1.0), ('девочку', 2, 'obj', 1.0, 1.0), ('с', 5, 'case', 1.0, 1.0), ('биноклем', 2, 'obl', 0.62, 1.0), ('.', 2, 'punct', 1.0, 1.0)]
     ```
 
 ## The parse tree { #tree }
 
-Every word has one head, a sentence has one root, and there are no cycles; non-projective trees (crossing relations) are allowed. The parser picks the tree with the highest sum of head scores (the Chu - Liu - Edmonds algorithm). For degenerate sentences, where the best heads give more than 16 cycles or 8 root candidates, the tree is built faster: the extra roots and the nodes of cycles are attached to the best root. The tree of a sentence longer than 1024 words is built the same way - text without punctuation, for example, which the segmenter does not split into sentences; the head of a word in it is looked for among 64 words on each side and the root, so the parsing time grows linearly with the length. The relations come with subtypes, as in the UD annotation (`nsubj:pass`, `obl:tmod`); only the root has the `root` relation; the CoNLL 2018 evaluation compares the relation without the subtype. A mention `@name` at the start of a sentence is an address to the root of the sentence (`vocative`), as UD annotates it: the training treebanks have few such mentions, and the model hardly recognizes them by itself. If the model made the mention itself the root while the sentence has other words - not punctuation, symbols or X (other mentions, hashtags, foreign words), - the root is found again among them, and the punctuation and symbols hung on the mention go to the new root: «@ivan, привет!».
+Every word has one head, a sentence has one root, and there are no cycles; non-projective trees (crossing relations) are allowed. The parser picks the tree with the highest sum of head scores (the Chu - Liu - Edmonds algorithm). For degenerate sentences, where the best heads give more than 16 cycles or 8 root candidates, the tree is built faster: the extra roots and the nodes of cycles are attached to the best root. The tree of a sentence longer than 1024 words is built the same way - text without punctuation, for example, which the segmenter does not split into sentences; the head of a word in it is looked for among 64 words on each side and the root, so the parsing time grows linearly with the length. The relations come with subtypes, as in the UD annotation (`nsubj:pass`, `obl:tmod`); only the root has the `root` relation; the CoNLL 2018 evaluation compares the relation without the subtype. A mention `@name` at the start of a sentence is an address to the root of the sentence (`vocative`), as UD annotates it: the training treebanks have few such mentions, and the model hardly recognizes them by itself. If the model made the mention itself the root while the sentence has other words - not punctuation, symbols or X (other mentions, hashtags, foreign words), - the root is found again among them, and the punctuation and symbols hung on the mention go to the new root: «@ivan, да!».
 
 ## Threads and processes { #threads }
 
