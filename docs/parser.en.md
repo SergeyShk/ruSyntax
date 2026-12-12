@@ -4,7 +4,7 @@
 Parser(path=None)
 ```
 
-A dependency parser: for every word of a sentence it finds the head - the word it depends on - and the [Universal Dependencies](https://universaldependencies.org/u/dep/) relation. The head is the number of a word in the sentence starting from 1; the root of the sentence has 0. Without `path` the package [model](model.md) is used: it is built into the module and loaded once per process (about 10 ms), so a new parser is created instantly. Parsers share a model from a file too - also by another path or link to the same file: while the file does not change, it is loaded once, and the last loaded one stays in memory without parsers too.
+A dependency parser: for every word of a sentence it finds the head - the word it depends on - and the [Universal Dependencies](https://universaldependencies.org/u/dep/) relation. The head is the number of a word in the sentence starting from 1; the root of the sentence has 0. Without `path` the package [model](model.md) is used: it is built into the module and loaded once per process, so a new parser is created instantly. Parsers share a model from a file too - also by another path or link to the same file: while the file does not change, it is loaded once, and the last loaded one stays in memory without parsers too.
 
 Exceptions:
 

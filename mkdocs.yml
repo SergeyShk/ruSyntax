@@ -95,7 +95,7 @@ extra:
     - icon: fontawesome/brands/github
       link: https://github.com/SergeyShk
     - icon: fontawesome/brands/linkedin
-      link: https://www.linkedin.com/in/kouki91/
+      link: https://www.linkedin.com/in/sshkarin/
 
 extra_css:
   - css/extra.css

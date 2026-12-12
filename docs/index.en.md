@@ -2,7 +2,7 @@
 
 ![ruSyntax](img/rusyntax.svg)
 
-**ruSyntax** is a dependency parser of Russian: a Rust core with a Python API. For every word of a sentence the parser finds its head and the relation between them in the [Universal Dependencies](https://universaldependencies.org/) annotation. The [anySeg](https://github.com/SergeyShk/anySeg) segmenter splits the text into sentences and words, the [ruMorph](https://github.com/SergeyShk/ruMorph) morphological analyzer gives the parts of speech and features.
+**ruSyntax** is a dependency parser of Russian: a Rust core with a Python API. For every word of a sentence the parser finds its head and the relation between them in the [Universal Dependencies](https://universaldependencies.org/) annotation. The [anySeg](https://github.com/SergeyShk/anySeg) segmenter splits the text into sentences and words, the [ruMorph](https://github.com/SergeyShk/ruMorph) morphological analyzer gives the lemmas, parts of speech and features.
 
 === "Code"
 
@@ -22,7 +22,7 @@
 
 ## How it works { #how }
 
-A sentence goes through three steps: the anySeg segmenter splits the text into words, the ruMorph morphological analyzer gives every word its part of speech and features - case, number, gender - and ruSyntax uses the words and their features to find which word every word depends on and how: the subject depends on the predicate, a modifier on the word it modifies, a preposition on the word it belongs to.
+A sentence goes through three steps: the anySeg segmenter splits the text into words, the ruMorph morphological analyzer gives every word its lemma, part of speech and features - case, number, gender - and ruSyntax uses the words and their analyses to find which word every word depends on and how: the subject depends on the predicate, a modifier on the word it modifies, a preposition on the word it belongs to.
 
 ![How ruSyntax parses a sentence: the text, the words, the parts of speech and cases, the dependency tree](img/pipeline.en.svg)
 
