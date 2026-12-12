@@ -742,6 +742,14 @@ def predict(
                         for j in range(2, n):
                             if heads[k, j] == 1 and sentences[i][1][j - 1] in {"PUNCT", "SYM"}:
                                 heads[k, j] = heads[k, 1]
+                    # Знак сразу после обращения - его, если за знаком не сочинение «@a, @b»
+                    if (
+                        n > 3
+                        and sentences[i][1][1] == "PUNCT"
+                        and heads[k, 2] != 0
+                        and heads[k, 3] != 1
+                    ):
+                        heads[k, 2] = 1
                     mentions.append(k)
             labels = model.labels(rel_dep, rel_head, heads.to(device)).argmax(-1).cpu()
             if "vocative" in vocab.relation:

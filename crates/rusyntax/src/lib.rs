@@ -375,6 +375,19 @@ mod tests {
                 let top = relations.iter().position(|r| r.head == 0).unwrap() + 1;
                 assert_eq!((relations[0].head, relations[0].deprel), (top, "vocative"));
                 assert!(relations[0].head_prob > 0.0 && relations[0].deprel_prob == 1.0);
+                // Знак сразу после обращения - при нем, если он не корень и за ним не сочинение
+                let words = [
+                    w(first, "PROPN", "_"),
+                    w(",", "PUNCT", "_"),
+                    w(verb, "VERB", "_"),
+                    w(".", "PUNCT", "_"),
+                ];
+                let relations = parser.parse(&words);
+                assert!(is_tree(&relations), "{relations:?}");
+                assert!(
+                    relations[1].head == 1 || relations[1].head == 0 || relations[2].head == 1,
+                    "{relations:?}"
+                );
             }
         }
     }

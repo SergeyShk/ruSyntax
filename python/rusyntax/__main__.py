@@ -446,6 +446,8 @@ class Command:
         self.segmenter = anyseg.Segmenter("ru")
         self._analyzer: rumorph.Analyzer | None = None
         self._sentences = 0
+        # Неверные предложения всех файлов: код 1 и тогда, когда вывод закрыт раньше конца
+        self.errors = 0
 
     @property
     def analyzer(self) -> rumorph.Analyzer:
@@ -537,27 +539,34 @@ class Command:
         self._run(run, failed)
 
     def _run(self, blocks: list[Block], failed: Callable[[InputError], None]) -> None:
-        while blocks:
-            try:
-                documents = anyseg.read_conllu(_join(blocks))
-            except ValueError as error:
-                # Предложения до неверного читаются, после него - читаются заново
-                index, failure = _locate(blocks, error)
-                self._run(blocks[:index], failed)
-                self._skip(blocks[index], failure, failed)
-                blocks = blocks[index + 1 :]
-                continue
-            for document in documents:
-                if not blocks[0].tagged:
-                    self.analyzer.annotate(document)
-                probs = self.parser.annotate(document, probs=self.probs)
-                self.output.write(_with_probs(document.to_conllu(), probs))
+        if not blocks:
             return
+        try:
+            documents = anyseg.read_conllu(_join(blocks))
+        except ValueError:
+            # Предложения - по одному: перечитывать остаток после каждого неверного квадратично
+            good: list[Block] = []
+            for block in blocks:
+                try:
+                    anyseg.read_conllu(_join([block]))
+                except ValueError as error:
+                    self._run(good, failed)
+                    good = []
+                    self._skip(block, _locate([block], error)[1], failed)
+                else:
+                    good.append(block)
+            self._run(good, failed)
+            return
+        for document in documents:
+            if not blocks[0].tagged:
+                self.analyzer.annotate(document)
+            probs = self.parser.annotate(document, probs=self.probs)
+            self.output.write(_with_probs(document.to_conllu(), probs))
 
     def _skip(self, block: Block, error: InputError, failed: Callable[[InputError], None]) -> None:
-        """Предложение, которое не прочитать: в вывод как есть, ошибка - в failed"""
-        self.output.write("\n".join(block.lines) + "\n\n")
+        """Предложение, которое не прочитать: ошибка - в failed, предложение - в вывод как есть"""
         failed(error)
+        self.output.write("\n".join(block.lines) + "\n\n")
 
 
 def _with_probs(conllu: str, probs: list[tuple[float, float]] | None) -> str:
@@ -578,7 +587,8 @@ def _with_probs(conllu: str, probs: list[tuple[float, float]] | None) -> str:
 
 def _join(blocks: list[Block]) -> str:
     """Текст CoNLL-U предложений: каждое и пустая строка после него, без HEAD и DEPREL"""
-    return "".join("\n".join(map(_unparsed, block.lines)) + "\n\n" for block in blocks)
+    # anySeg снимает одну метку BOM: метка внутри предложения - ошибка и в пачке, и в одном
+    return "\ufeff" + "".join("\n".join(map(_unparsed, block.lines)) + "\n\n" for block in blocks)
 
 
 def _unparsed(line: str) -> str:
@@ -675,6 +685,7 @@ def run(args: Sequence[str], stdin: _Raw | None, stdout: BinaryIO, stderr: TextI
             code = max(code, _process(command, file, stdin, options.conllu, report))
         output.flush()
     except WriteError as error:
+        code = max(code, int(command.errors > 0))
         code = max(code, _write_error(error, stdout if options.output is None else None, report))
     finally:
         if options.output is not None:
@@ -687,11 +698,10 @@ def _process(
     command: Command, file: str, stdin: _Raw | None, conllu: bool, report: Callable[[str], None]
 ) -> int:
     """Разбор одного файла; код выхода: 0 или 1"""
-    errors = 0
+    before = command.errors
 
     def failed(error: InputError) -> None:
-        nonlocal errors
-        errors += 1
+        command.errors += 1
         report(f"{file}: строка {error.line}: {error.message}")
 
     try:
@@ -705,6 +715,10 @@ def _process(
                 command.conllu(source, failed)
             else:
                 command.text(source)
+    except WriteError:
+        if source.invalid is not None:
+            failed(InputError(source.invalid, "не UTF-8, неверные байты заменены на U+FFFD"))
+        raise
     except EncodingError as error:
         report(f"{file}: файл не в UTF-8 (строка {error.line})")
         return 1
@@ -714,7 +728,7 @@ def _process(
     if source.invalid is not None:
         report(f"{file}: строка {source.invalid}: не UTF-8, неверные байты заменены на U+FFFD")
         return 1
-    return 1 if errors else 0
+    return 1 if command.errors > before else 0
 
 
 class _Empty:

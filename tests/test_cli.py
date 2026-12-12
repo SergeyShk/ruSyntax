@@ -220,6 +220,25 @@ def test_conllu_errors(tmp_path, parser):
     )
 
 
+def test_conllu_errors_read_once(parser, monkeypatch):
+    # После неверного предложения остаток не перечитывается: чтений не больше двух на предложение
+    reads = []
+    read_conllu = anyseg.read_conllu
+
+    def counted(text):
+        reads.append(text)
+        return read_conllu(text)
+
+    monkeypatch.setattr(anyseg, "read_conllu", counted)
+    wrong = TAGGED.replace("3\tраму", "4\tраму")
+    data = (wrong + TAGGED) * 50
+    code, out, err = call("-i", "conllu", data=data.encode())
+    parsed = call("-i", "conllu", data=TAGGED.encode())[1]
+    assert (code, out) == (1, (wrong + parsed) * 50)
+    assert err.count("ожидается слово 3") == 50
+    assert len(reads) <= 2 * 100 + 1
+
+
 def test_conllu_old_relations(parser):
     # Прежние HEAD и DEPREL заменяет разбор: их значения не проверяются
     parsed = call("-i", "conllu", data=TAGGED.encode())[1]
@@ -324,6 +343,11 @@ def test_encoding(tmp_path):
         "rusyntax: -: строка 7: не UTF-8, неверные байты заменены на U+FFFD\n",
     )
     assert "М�" in out
+    # Метка BOM внутри склеенного входа - ошибка предложения
+    assert call("-i", "conllu", data=(TAGGED + "\ufeff" + TAGGED).encode())[0::2] == (
+        1,
+        "rusyntax: -: строка 7: нужно 10 столбцов через табуляцию, а не 1\n",
+    )
 
 
 def test_files(tmp_path):
@@ -488,6 +512,19 @@ def test_write_errors():
     assert stderr.getvalue() == ""
     assert command.run([], io.BytesIO(TEXT.encode()), Closed(OSError(28, "No space")), stderr) == 1
     assert stderr.getvalue() == "rusyntax: ошибка записи: [Errno 28] No space\n"
+    # Неверные предложения до закрытия вывода: код 1, как без него
+    stderr = io.StringIO()
+    wrong = TAGGED.replace("3\tраму", "4\tраму")
+    data = (wrong + TAGGED).encode()
+    assert command.run(["-i", "conllu"], io.BytesIO(data), Closed(BrokenPipeError()), stderr) == 1
+    assert stderr.getvalue() == 'rusyntax: -: строка 5: ожидается слово 3, а не "4"\n'
+    # Неверные байты до закрытия вывода - тоже
+    stderr = io.StringIO()
+    data = "Кот спит.\n\n".encode() + b"\xff\n\n" + TEXT.encode() * 3000
+    assert command.run([], io.BytesIO(data), Closed(BrokenPipeError()), stderr) == 1
+    assert (
+        stderr.getvalue() == "rusyntax: -: строка 3: не UTF-8, неверные байты заменены на U+FFFD\n"
+    )
 
 
 def test_closed_pipe(tmp_path):

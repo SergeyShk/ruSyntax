@@ -4,7 +4,7 @@
 
 [:fontawesome-brands-github:{ .contact }](https://github.com/SergeyShk)
 [:fontawesome-solid-envelope:{ .contact }](mailto:kouki.sergey@gmail.com)
-[:fontawesome-brands-linkedin:{ .contact }](https://www.linkedin.com/in/kouki91/)
+[:fontawesome-brands-linkedin:{ .contact }](https://www.linkedin.com/in/sshkarin/)
 
 ## Contributing
 

@@ -401,6 +401,11 @@ impl Model {
                         }
                     }
                 }
+                // Знак сразу после обращения - его (UD punct), если за знаком не сочинение «@a, @b»
+                if n > 3 && words[1].upos == "PUNCT" && heads[2] != 0 && heads[3] != 1 {
+                    heads[2] = 1;
+                    head_probs[2] = tree::head_prob(n, 2, 1, &score);
+                }
                 Some(label)
             }
             _ => None,
