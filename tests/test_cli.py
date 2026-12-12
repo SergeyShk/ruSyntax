@@ -343,6 +343,11 @@ def test_encoding(tmp_path):
         "rusyntax: -: строка 7: не UTF-8, неверные байты заменены на U+FFFD\n",
     )
     assert "М�" in out
+    # Метка BOM внутри склеенного входа - ошибка предложения
+    assert call("-i", "conllu", data=(TAGGED + "\ufeff" + TAGGED).encode())[0::2] == (
+        1,
+        "rusyntax: -: строка 7: нужно 10 столбцов через табуляцию, а не 1\n",
+    )
 
 
 def test_files(tmp_path):
@@ -513,6 +518,13 @@ def test_write_errors():
     data = (wrong + TAGGED).encode()
     assert command.run(["-i", "conllu"], io.BytesIO(data), Closed(BrokenPipeError()), stderr) == 1
     assert stderr.getvalue() == 'rusyntax: -: строка 5: ожидается слово 3, а не "4"\n'
+    # Неверные байты до закрытия вывода - тоже
+    stderr = io.StringIO()
+    data = "Кот спит.\n\n".encode() + b"\xff\n\n" + TEXT.encode() * 3000
+    assert command.run([], io.BytesIO(data), Closed(BrokenPipeError()), stderr) == 1
+    assert (
+        stderr.getvalue() == "rusyntax: -: строка 3: не UTF-8, неверные байты заменены на U+FFFD\n"
+    )
 
 
 def test_closed_pipe(tmp_path):

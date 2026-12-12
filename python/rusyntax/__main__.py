@@ -587,7 +587,8 @@ def _with_probs(conllu: str, probs: list[tuple[float, float]] | None) -> str:
 
 def _join(blocks: list[Block]) -> str:
     """Текст CoNLL-U предложений: каждое и пустая строка после него, без HEAD и DEPREL"""
-    return "".join("\n".join(map(_unparsed, block.lines)) + "\n\n" for block in blocks)
+    # anySeg снимает одну метку BOM: метка внутри предложения - ошибка и в пачке, и в одном
+    return "\ufeff" + "".join("\n".join(map(_unparsed, block.lines)) + "\n\n" for block in blocks)
 
 
 def _unparsed(line: str) -> str:
@@ -714,6 +715,10 @@ def _process(
                 command.conllu(source, failed)
             else:
                 command.text(source)
+    except WriteError:
+        if source.invalid is not None:
+            failed(InputError(source.invalid, "не UTF-8, неверные байты заменены на U+FFFD"))
+        raise
     except EncodingError as error:
         report(f"{file}: файл не в UTF-8 (строка {error.line})")
         return 1
