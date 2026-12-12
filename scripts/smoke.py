@@ -27,7 +27,7 @@ parse = [(word.head, word.deprel) for word in document.words]
 assert parse == [(2, "nsubj"), (0, "root"), (2, "obj"), (2, "punct")], parse
 if sysconfig.get_config_var("Py_GIL_DISABLED"):
     assert not sys._is_gil_enabled()
-# Теги установленного ruMorph - те, на которых обучена модель: в data/check.conllu - теги обучения.
+# Леммы и теги установленного ruMorph - те, на которых обучена модель: в data/check.conllu - разметка обучения.
 # Пакет принимает новые 0.x ruMorph, а тест репозитория видит только закрепленный в uv.lock
 sentences: list[list[list[str]]] = [[]]
 check = Path(__file__).parents[1] / "data" / "check.conllu"
@@ -37,7 +37,7 @@ for line in check.read_text(encoding="utf-8").splitlines():
     elif sentences[-1]:
         sentences.append([])
 analyzer = rumorph.Analyzer()
-total = upos = feats = 0
+total = upos = feats = lemma = 0
 for sentence in filter(None, sentences):
     best = [a[0] for a in analyzer.analyze_sentence([word[1] for word in sentence])]
     for word, analysis in zip(sentence, best, strict=True):
@@ -45,11 +45,13 @@ for sentence in filter(None, sentences):
         total += 1
         upos += word[3] != analysis.pos
         feats += word[5] != ("|".join(f"{name}={value}" for name, value in pairs) or "_")
-assert total > 4000 and max(upos, feats) <= total * 0.005, (
+        lemma += word[2].lower().replace("ё", "е") != analysis.lemma.lower().replace("ё", "е")
+assert total > 4000 and max(upos, feats, lemma) <= total * 0.005, (
     rumorph.__version__,
     total,
     upos,
     feats,
+    lemma,
 )
 # Команда: модулем и консольным скриптом рядом с интерпретатором
 result = subprocess.run(
