@@ -1,31 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 580" width="880" height="580" font-family="PT Sans, Source Sans Pro, Arial, sans-serif" role="img">
 <rect width="880" height="580" rx="12" fill="white"/>
-<rect x="40.0" y="20.0" width="185.0" height="54.0" rx="8" fill="white" stroke="#1976d2" stroke-width="1.5"/>
-<text x="132.5" y="52.2" font-size="15" fill="#263238" text-anchor="middle"></text>
-<text x="132.0" y="43.0" font-size="15" fill="#263238" text-anchor="middle">form</text>
-<text x="132.0" y="63.0" font-size="13" fill="#78909c" text-anchor="middle">64</text>
-<path d="M132.0 74.0L132.0 95.0" stroke="#1976d2" stroke-width="2"/>
-<path d="M126.0 94.4L138.0 94.4L132.0 104.0Z" fill="#1976d2"/>
-<rect x="245.0" y="20.0" width="185.0" height="54.0" rx="8" fill="white" stroke="#1976d2" stroke-width="1.5"/>
-<text x="337.5" y="52.2" font-size="15" fill="#263238" text-anchor="middle"></text>
-<text x="337.0" y="43.0" font-size="15" fill="#263238" text-anchor="middle">endings 1-4</text>
-<text x="337.0" y="63.0" font-size="13" fill="#78909c" text-anchor="middle">4 × 16</text>
-<path d="M337.0 74.0L337.0 95.0" stroke="#1976d2" stroke-width="2"/>
-<path d="M331.0 94.4L343.0 94.4L337.0 104.0Z" fill="#1976d2"/>
-<rect x="450.0" y="20.0" width="185.0" height="54.0" rx="8" fill="white" stroke="#1976d2" stroke-width="1.5"/>
-<text x="542.5" y="52.2" font-size="15" fill="#263238" text-anchor="middle"></text>
-<text x="542.0" y="43.0" font-size="15" fill="#263238" text-anchor="middle">UPOS</text>
-<text x="542.0" y="63.0" font-size="13" fill="#78909c" text-anchor="middle">50</text>
-<path d="M542.0 74.0L542.0 95.0" stroke="#1976d2" stroke-width="2"/>
-<path d="M536.0 94.4L548.0 94.4L542.0 104.0Z" fill="#1976d2"/>
-<rect x="655.0" y="20.0" width="185.0" height="54.0" rx="8" fill="white" stroke="#1976d2" stroke-width="1.5"/>
-<text x="747.5" y="52.2" font-size="15" fill="#263238" text-anchor="middle"></text>
-<text x="747.0" y="43.0" font-size="15" fill="#263238" text-anchor="middle">features</text>
-<text x="747.0" y="63.0" font-size="13" fill="#78909c" text-anchor="middle">Σ 50</text>
-<path d="M747.0 74.0L747.0 95.0" stroke="#1976d2" stroke-width="2"/>
-<path d="M741.0 94.4L753.0 94.4L747.0 104.0Z" fill="#1976d2"/>
+<rect x="40.0" y="20.0" width="144.0" height="54.0" rx="8" fill="white" stroke="#1976d2" stroke-width="1.5"/>
+<text x="112.0" y="52.2" font-size="15" fill="#263238" text-anchor="middle"></text>
+<text x="112.0" y="43.0" font-size="15" fill="#263238" text-anchor="middle">form</text>
+<text x="112.0" y="63.0" font-size="13" fill="#78909c" text-anchor="middle">64</text>
+<path d="M112.0 74.0L112.0 95.0" stroke="#1976d2" stroke-width="2"/>
+<path d="M106.0 94.4L118.0 94.4L112.0 104.0Z" fill="#1976d2"/>
+<rect x="204.0" y="20.0" width="144.0" height="54.0" rx="8" fill="white" stroke="#1976d2" stroke-width="1.5"/>
+<text x="276.0" y="52.2" font-size="15" fill="#263238" text-anchor="middle"></text>
+<text x="276.0" y="43.0" font-size="15" fill="#263238" text-anchor="middle">lemma</text>
+<text x="276.0" y="63.0" font-size="13" fill="#78909c" text-anchor="middle">64</text>
+<path d="M276.0 74.0L276.0 95.0" stroke="#1976d2" stroke-width="2"/>
+<path d="M270.0 94.4L282.0 94.4L276.0 104.0Z" fill="#1976d2"/>
+<rect x="368.0" y="20.0" width="144.0" height="54.0" rx="8" fill="white" stroke="#1976d2" stroke-width="1.5"/>
+<text x="440.0" y="52.2" font-size="15" fill="#263238" text-anchor="middle"></text>
+<text x="440.0" y="43.0" font-size="15" fill="#263238" text-anchor="middle">endings 1-4</text>
+<text x="440.0" y="63.0" font-size="13" fill="#78909c" text-anchor="middle">4 × 16</text>
+<path d="M440.0 74.0L440.0 95.0" stroke="#1976d2" stroke-width="2"/>
+<path d="M434.0 94.4L446.0 94.4L440.0 104.0Z" fill="#1976d2"/>
+<rect x="532.0" y="20.0" width="144.0" height="54.0" rx="8" fill="white" stroke="#1976d2" stroke-width="1.5"/>
+<text x="604.0" y="52.2" font-size="15" fill="#263238" text-anchor="middle"></text>
+<text x="604.0" y="43.0" font-size="15" fill="#263238" text-anchor="middle">UPOS</text>
+<text x="604.0" y="63.0" font-size="13" fill="#78909c" text-anchor="middle">50</text>
+<path d="M604.0 74.0L604.0 95.0" stroke="#1976d2" stroke-width="2"/>
+<path d="M598.0 94.4L610.0 94.4L604.0 104.0Z" fill="#1976d2"/>
+<rect x="696.0" y="20.0" width="144.0" height="54.0" rx="8" fill="white" stroke="#1976d2" stroke-width="1.5"/>
+<text x="768.0" y="52.2" font-size="15" fill="#263238" text-anchor="middle"></text>
+<text x="768.0" y="43.0" font-size="15" fill="#263238" text-anchor="middle">features</text>
+<text x="768.0" y="63.0" font-size="13" fill="#78909c" text-anchor="middle">Σ 50</text>
+<path d="M768.0 74.0L768.0 95.0" stroke="#1976d2" stroke-width="2"/>
+<path d="M762.0 94.4L774.0 94.4L768.0 104.0Z" fill="#1976d2"/>
 <rect x="40.0" y="104.0" width="800.0" height="40.0" rx="8" fill="#e3f2fd" stroke="#1976d2" stroke-width="1.5"/>
-<text x="440.0" y="129.2" font-size="15" fill="#263238" text-anchor="middle">word vector: 228</text>
+<text x="440.0" y="129.2" font-size="15" fill="#263238" text-anchor="middle">word vector: 292</text>
 <path d="M440.0 144.0L440.0 163.0" stroke="#1976d2" stroke-width="2"/>
 <path d="M434.0 162.4L446.0 162.4L440.0 172.0Z" fill="#1976d2"/>
 <rect x="40.0" y="172.0" width="800.0" height="44.0" rx="8" fill="#1976d2" stroke="#1976d2" stroke-width="1.5"/>
@@ -62,5 +68,5 @@
 <path d="M655.0 488.0L655.0 507.0" stroke="#1976d2" stroke-width="2"/>
 <path d="M649.0 506.4L661.0 506.4L655.0 516.0Z" fill="#1976d2"/>
 <rect x="40.0" y="516.0" width="800.0" height="44.0" rx="8" fill="#1976d2" stroke="#1976d2" stroke-width="1.5"/>
-<text x="440.0" y="543.2" font-size="15" fill="white" text-anchor="middle">the head and relation of every word · 2.5 million parameters, int8 by rows</text>
+<text x="440.0" y="543.2" font-size="15" fill="white" text-anchor="middle">the head and relation of every word · 3.2 million parameters, int8 by rows</text>
 </svg>

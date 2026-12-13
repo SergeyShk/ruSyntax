@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -789,7 +789,7 @@
 <h1 id="rusyntax">Команда rusyntax<a class="headerlink" href="#rusyntax" title="Permanent link">&para;</a></h1>
 <div class="highlight"><pre><span></span><code>rusyntax<span class="w"> </span><span class="o">[</span>параметры<span class="o">]</span><span class="w"> </span><span class="o">[</span>файл<span class="w"> </span>...<span class="o">]</span>
 </code></pre></div>
-<p>Команда разбирает текст из файлов или стандартного ввода и пишет <a href="https://universaldependencies.org/format.html">CoNLL-U</a>: для каждого слова - лемму, часть речи и признаки, вершину и тип связи <a href="https://universaldependencies.org/">Universal Dependencies</a>. Она ставится вместе с пакетом (<code>pip install rusyntax</code>) и запускается и как <code>python -m rusyntax</code>. Текст делит на предложения и слова сегментатор <a href="https://github.com/SergeyShk/anySeg">anySeg</a>, части речи и признаки ставит морфологический анализатор <a href="https://github.com/SergeyShk/ruMorph">ruMorph</a> - те, что установлены вместе с пакетом, - поэтому результат тот же, что у <a href="../parser/#parse_text"><code>parse_text</code></a>, и скорость та же: один поток, около 29 тыс. слов в секунду вместе с морфологией (<a href="../performance/">Сравнение</a>).</p>
+<p>Команда разбирает текст из файлов или стандартного ввода и пишет <a href="https://universaldependencies.org/format.html">CoNLL-U</a>: для каждого слова - лемму, часть речи и признаки, вершину и тип связи <a href="https://universaldependencies.org/">Universal Dependencies</a>. Она ставится вместе с пакетом (<code>pip install rusyntax</code>) и запускается и как <code>python -m rusyntax</code>. Текст делит на предложения и слова сегментатор <a href="https://github.com/SergeyShk/anySeg">anySeg</a>, леммы, части речи и признаки ставит морфологический анализатор <a href="https://github.com/SergeyShk/ruMorph">ruMorph</a> - те, что установлены вместе с пакетом, - поэтому результат тот же, что у <a href="../parser/#parse_text"><code>parse_text</code></a>, и скорость та же: один поток, около 29 тыс. слов в секунду вместе с морфологией (<a href="../performance/">Сравнение</a>).</p>
 <div class="highlight"><pre><span></span><code><span class="nb">echo</span><span class="w"> </span><span class="s2">"Мама мыла раму."</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>rusyntax
 </code></pre></div>
 <div class="highlight"><pre><span></span><code># newdoc
@@ -827,6 +827,11 @@
 <td style="text-align: left;">Файл результата; <code>-</code> - стандартный вывод</td>
 </tr>
 <tr>
+<td style="text-align: left;"><code>--probs</code></td>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">Добавить в MISC слов <a href="../parser/#probs">вероятности</a> вершины и типа связи: <code>HeadProb</code> и <code>DeprelProb</code></td>
+</tr>
+<tr>
 <td style="text-align: left;"><code>-h</code>, <code>--help</code></td>
 <td style="text-align: left;"></td>
 <td style="text-align: left;">Показать справку</td>
@@ -843,18 +848,18 @@
 <h2 id="input">Вход<a class="headerlink" href="#input" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>text</code> - текст: пустая строка заканчивает абзац. Токены и предложения находит сегментатор anySeg по соглашениям Universal Dependencies, на которых обучены модели ruMorph и ruSyntax; предложение может переходить через перевод строки. Абзац без пустых строк длиннее 256 КБ (файл с предложением в строке, одна длинная строка) anySeg делит на куски по границам предложений: память не растет с длиной входа, а номера предложений и абзац продолжаются через куски; предложение длиннее 256 КБ режется.</li>
-<li><code>conllu</code> - <a href="https://universaldependencies.org/format.html">CoNLL-U</a> с частями речи (UPOS) и признаками (FEATS): заполняются столбцы HEAD и DEPREL, а остальные столбцы, комментарии, многословные токены и пустые узлы остаются как есть (столбец DEPS тоже не меняется). Часть речи - одна из 17 частей речи UD заглавными буквами. Предложение, в котором частей речи нет ни у одного слова, сначала разбирает ruMorph: заполняются LEMMA, UPOS и FEATS, как у команды <code>rumorph -i conllu</code>; часть речи не у всех слов предложения - ошибка. Файл читается, как <code>anyseg.read_conllu</code>: номера слов идут подряд, у многословного токена есть все его слова, формы сходятся с комментарием <code>text</code>, если он есть, а в предложении есть слова, - это строже, чем у <code>rumorph -i conllu</code>. На неверной строке разбор файла останавливается: предложения до нее выведены, следующие файлы разбираются.</li>
+<li><code>conllu</code> - <a href="https://universaldependencies.org/format.html">CoNLL-U</a> с леммами (LEMMA), частями речи (UPOS) и признаками (FEATS): заполняются столбцы HEAD и DEPREL, а остальные столбцы, комментарии, многословные токены и пустые узлы остаются как есть (столбец DEPS тоже не меняется). Часть речи - одна из 17 частей речи UD заглавными буквами. Предложение, в котором частей речи нет ни у одного слова, сначала разбирает ruMorph: заполняются LEMMA, UPOS и FEATS, как у команды <code>rumorph -i conllu</code>; часть речи не у всех слов предложения - ошибка. Слово без леммы (<code>_</code>) разбирается, как у <a href="../parser/#parse"><code>parse</code></a> без леммы. Файл читается, как <code>anyseg.read_conllu</code>, кроме HEAD, DEPREL и <code>HeadProb</code> и <code>DeprelProb</code> в MISC, которые заменяет разбор: номера слов идут подряд, у многословного токена есть все его слова, формы сходятся с комментарием <code>text</code>, если он есть, а в предложении есть слова. Неверное предложение выводится как есть, без разбора, и о нем пишется сообщение с номером строки; разбор идет дальше, и число предложений вывода равно числу предложений входа.</li>
 </ul>
 <div class="highlight"><pre><span></span><code><span class="nb">printf</span><span class="w"> </span><span class="s1">'1\tМама\t_\tNOUN\t_\tCase=Nom\t_\t_\t_\t_\n2\tспит\t_\tVERB\t_\t_\t_\t_\t_\t_\n'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>rusyntax<span class="w"> </span>-i<span class="w"> </span>conllu
 </code></pre></div>
 <div class="highlight"><pre><span></span><code>1   Мама    _   NOUN    _   Case=Nom    2   nsubj   _   _
 2   спит    _   VERB    _   _   0   root    _   _
 </code></pre></div>
-<p>Модель обучена на разметке ruMorph: с эталонными частями речи и признаками LAS выше примерно на 1 пункт, а с тегами других теггеров ниже (на test: Stanza - на 0,7, UDPipe 1 - на 4, spaCy - на 6); признаки нужны полные. Чтобы заменить в файле CoNLL-U морфологию на разметку ruMorph и разобрать его, команды соединяются конвейером:</p>
+<p>Модель обучена на разметке ruMorph: с эталонными леммами, частями речи и признаками LAS выше примерно на 1 пункт, а с разметкой других теггеров ниже (на test: Stanza - на 0,7, UDPipe 1 - на 3, spaCy - на 4). Чтобы заменить в файле CoNLL-U морфологию на разметку ruMorph и разобрать его, команды соединяются конвейером:</p>
 <div class="highlight"><pre><span></span><code>rumorph<span class="w"> </span>-i<span class="w"> </span>conllu<span class="w"> </span>-f<span class="w"> </span>conllu<span class="w"> </span>gold.conllu<span class="w"> </span><span class="p">|</span><span class="w"> </span>rusyntax<span class="w"> </span>-i<span class="w"> </span>conllu<span class="w"> </span>&gt;<span class="w"> </span>parsed.conllu
 </code></pre></div>
 <h2 id="output">Вывод<a class="headerlink" href="#output" title="Permanent link">&para;</a></h2>
-<p>CoNLL-U, как его пишет anySeg. У входа <code>text</code> - как у команды <code>rumorph -f conllu</code> и с заполненными HEAD и DEPREL: файл начинает комментарий <code>newdoc</code>, абзац - <code>newpar</code>, у предложения - комментарии <code>sent_id</code> (номера идут подряд по всем файлам) и <code>text</code>; в MISC - <code>SpaceAfter=No</code> у токена, за которым в абзаце нет пробела, и <code>SpacesAfter</code>, если там не один пробел; отступ абзаца - <code>SpacesBefore</code> его первого токена (команда rumorph 0.7 отступ не пишет). У входа <code>conllu</code> предложение выводится как прочитано, с новыми вершинами и связями. Строки кончаются LF, текст - в UTF-8.</p>
+<p>CoNLL-U, как его пишет anySeg. У входа <code>text</code> - как у команды <code>rumorph -f conllu</code> и с заполненными HEAD и DEPREL: файл начинает комментарий <code>newdoc</code>, абзац - <code>newpar</code>, у предложения - комментарии <code>sent_id</code> (номера идут подряд по всем файлам) и <code>text</code>; в MISC - <code>SpaceAfter=No</code> у токена, за которым в абзаце нет пробела, и <code>SpacesAfter</code>, если там не один пробел; отступ абзаца - <code>SpacesBefore</code> его первого токена. У входа <code>conllu</code> предложение выводится как прочитано, с новыми вершинами и связями. С <code>--probs</code> в MISC каждого слова после прочих значений - <code>HeadProb=0.9871|DeprelProb=0.9993</code>, четыре знака после точки. Строки кончаются LF, текст - в UTF-8.</p>
 <h2 id="exit-codes">Коды выхода<a class="headerlink" href="#exit-codes" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -870,7 +875,7 @@
 </tr>
 <tr>
 <td style="text-align: left;">1</td>
-<td style="text-align: left;">Входной файл не найден, не читается или не в UTF-8, строка не в UTF-8 (она разбирается с U+FFFD), неверная строка CoNLL-U или незнакомая часть речи; предложения до ошибки разобраны, остальные файлы тоже</td>
+<td style="text-align: left;">Входной файл не найден, не читается или не в UTF-8, строка не в UTF-8 (она разбирается с U+FFFD), неверное предложение CoNLL-U или незнакомая часть речи (предложение выводится как есть); остальные предложения и файлы разобраны</td>
 </tr>
 <tr>
 <td style="text-align: left;">1</td>
@@ -950,7 +955,7 @@
       
       
     
-    <a href="https://www.linkedin.com/in/kouki91/" target="_blank" rel="noopener" title="www.linkedin.com" class="md-social__link">
+    <a href="https://www.linkedin.com/in/sshkarin/" target="_blank" rel="noopener" title="www.linkedin.com" class="md-social__link">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3M135.4 416H69V202.2h66.5V416zM102.2 96a38.5 38.5 0 1 1 0 77 38.5 38.5 0 1 1 0-77m282.1 320h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9z"/></svg>
     </a>
   

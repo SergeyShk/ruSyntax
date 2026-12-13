@@ -27,7 +27,7 @@
       
       
       <link rel="icon" href="../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -828,7 +828,7 @@
 
 
 <h1 id="_1">Сравнение<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
-<p>От сырого текста ruSyntax точнее всех сравниваемых анализаторов на трибанках Taiga, GSD и Poetry и идет вровень со Stanza на PUD; на SynTagRus впереди Stanza - ее модели обучены на SynTagRus, а ruSyntax его не видел (<a href="../model/">модель</a>). При этом ruSyntax разбирает около 30 тыс. слов в секунду в один поток вместе с морфологией ruMorph - в 2,8 раза быстрее spaCy, в 27 раз быстрее Stanza и в 69 раз быстрее Stanza на трансформере, - а загружается за 0,08 с.</p>
+<p>От сырого текста ruSyntax точнее всех сравниваемых анализаторов на трибанках Taiga, GSD и Poetry и идет вровень со Stanza на PUD; на SynTagRus впереди Stanza - ее модели обучены на SynTagRus, а ruSyntax его не видел (<a href="../model/">модель</a>). При этом ruSyntax разбирает около 29 тыс. слов в секунду в один поток вместе с морфологией ruMorph - в 2,8 раза быстрее spaCy, в 26 раз быстрее Stanza и в 70 раз быстрее Stanza на трансформере, - а загружается за 0,02 с.</p>
 <h2 id="quality">Качество<a class="headerlink" href="#quality" title="Permanent link">&para;</a></h2>
 <p>Эталон - тестовые части трибанков <a href="https://github.com/UniversalDependencies/UD_Russian-SynTagRus">UD_Russian-SynTagRus</a>, <a href="https://github.com/UniversalDependencies/UD_Russian-Taiga">UD_Russian-Taiga</a>, <a href="https://github.com/UniversalDependencies/UD_Russian-GSD">UD_Russian-GSD</a>, <a href="https://github.com/UniversalDependencies/UD_Russian-PUD">UD_Russian-PUD</a> и <a href="https://github.com/UniversalDependencies/UD_Russian-Poetry">UD_Russian-Poetry</a> из релиза UD 2.19. Метрики - официального скрипта CoNLL 2018: UAS - доля слов с верной вершиной, LAS - с верными вершиной и типом связи (без подтипа); знаки препинания считаются. Соглашения разметки у трибанков разные, поэтому сравнивать стоит системы на одном наборе, а не наборы между собой.</p>
 <p>На чем обучены модели: ruSyntax - Taiga, GSD и Poetry; Stanza и Stanza accurate (с трансформером rubert-base-cased) - SynTagRus из UD 2.18, и его тестовая часть для них своя; spaCy ru_core_news_sm и Slovnet - Nerus, новости, размеченные автоматически; UDPipe 1 - SynTagRus из UD 2.5, соглашения меток которого с тех пор поменялись, поэтому его LAS занижен сильнее UAS.</p>
@@ -848,11 +848,11 @@
 <tbody>
 <tr>
 <td style="text-align: left;">ruSyntax</td>
-<td style="text-align: right;">90,6 / 87,8</td>
-<td style="text-align: right;">84,7 / <strong>81,5</strong></td>
-<td style="text-align: right;">88,6 / <strong>84,8</strong></td>
-<td style="text-align: right;">92,5 / 88,0</td>
-<td style="text-align: right;">86,9 / <strong>83,8</strong></td>
+<td style="text-align: right;">90,9 / 88,1</td>
+<td style="text-align: right;">85,2 / <strong>82,1</strong></td>
+<td style="text-align: right;">89,0 / <strong>85,3</strong></td>
+<td style="text-align: right;">92,5 / 88,2</td>
+<td style="text-align: right;">87,1 / <strong>84,0</strong></td>
 </tr>
 <tr>
 <td style="text-align: left;">spaCy ru_core_news_sm</td>
@@ -915,9 +915,9 @@
 <tr>
 <td style="text-align: left;">ruSyntax (anySeg)</td>
 <td style="text-align: right;">99,6 / 98,9</td>
-<td style="text-align: right;">99,1 / 89,9</td>
-<td style="text-align: right;">99,1 / 96,3</td>
-<td style="text-align: right;">99,8 / 99,3</td>
+<td style="text-align: right;">99,1 / 89,8</td>
+<td style="text-align: right;">99,2 / 96,6</td>
+<td style="text-align: right;">99,8 / 99,2</td>
 <td style="text-align: right;">99,6 / 95,9</td>
 </tr>
 <tr>
@@ -979,11 +979,11 @@
 <tbody>
 <tr>
 <td style="text-align: left;">ruSyntax</td>
-<td style="text-align: right;">91,1 / 88,3</td>
-<td style="text-align: right;">86,5 / 83,2</td>
-<td style="text-align: right;">90,0 / 86,0</td>
-<td style="text-align: right;">92,8 / 88,3</td>
-<td style="text-align: right;">87,9 / <strong>84,7</strong></td>
+<td style="text-align: right;">91,3 / 88,5</td>
+<td style="text-align: right;">87,0 / 83,8</td>
+<td style="text-align: right;">90,3 / <strong>86,4</strong></td>
+<td style="text-align: right;">92,9 / 88,5</td>
+<td style="text-align: right;">88,0 / <strong>85,0</strong></td>
 </tr>
 <tr>
 <td style="text-align: left;">spaCy ru_core_news_sm</td>
@@ -1005,7 +1005,7 @@
 <td style="text-align: left;">Stanza accurate</td>
 <td style="text-align: right;">95,1 / <strong>93,6</strong></td>
 <td style="text-align: right;">88,5 / <strong>84,5</strong></td>
-<td style="text-align: right;">90,2 / <strong>86,2</strong></td>
+<td style="text-align: right;">90,2 / 86,2</td>
 <td style="text-align: right;">94,5 / <strong>90,1</strong></td>
 <td style="text-align: right;">87,8 / 84,0</td>
 </tr>
@@ -1042,48 +1042,48 @@
 <tbody>
 <tr>
 <td style="text-align: left;">ruSyntax</td>
-<td style="text-align: right;">29 526</td>
-<td style="text-align: right;"><strong>0,08</strong></td>
-<td style="text-align: right;"><strong>168</strong></td>
+<td style="text-align: right;">28 709</td>
+<td style="text-align: right;"><strong>0,02</strong></td>
+<td style="text-align: right;"><strong>197</strong></td>
 </tr>
 <tr>
 <td style="text-align: left;">spaCy ru_core_news_sm</td>
-<td style="text-align: right;">10 368</td>
-<td style="text-align: right;">2,00</td>
-<td style="text-align: right;">1 007</td>
+<td style="text-align: right;">10 326</td>
+<td style="text-align: right;">1,40</td>
+<td style="text-align: right;">1 008</td>
 </tr>
 <tr>
 <td style="text-align: left;">UDPipe 1</td>
-<td style="text-align: right;">6 318</td>
-<td style="text-align: right;">1,73</td>
-<td style="text-align: right;">467</td>
+<td style="text-align: right;">6 272</td>
+<td style="text-align: right;">1,85</td>
+<td style="text-align: right;">458</td>
 </tr>
 <tr>
 <td style="text-align: left;">Stanza</td>
-<td style="text-align: right;">1 098</td>
-<td style="text-align: right;">2,84</td>
-<td style="text-align: right;">6 638</td>
+<td style="text-align: right;">1 110</td>
+<td style="text-align: right;">2,66</td>
+<td style="text-align: right;">6 178</td>
 </tr>
 <tr>
 <td style="text-align: left;">Stanza accurate</td>
-<td style="text-align: right;">428</td>
-<td style="text-align: right;">4,66</td>
-<td style="text-align: right;">5 993</td>
+<td style="text-align: right;">412</td>
+<td style="text-align: right;">3,87</td>
+<td style="text-align: right;">5 961</td>
 </tr>
 <tr>
 <td style="text-align: left;">Slovnet (Natasha)</td>
-<td style="text-align: right;">58 583</td>
-<td style="text-align: right;">0,27</td>
-<td style="text-align: right;">360</td>
+<td style="text-align: right;">57 704</td>
+<td style="text-align: right;">0,21</td>
+<td style="text-align: right;">362</td>
 </tr>
 </tbody>
 </table>
-<p>Slovnet быстрее, но выбирает вершины без дерева, не дает морфологии и отстает по LAS на 6-31 пункт. Stanza accurate мерилась на первых 20 006 словах. Пик памяти зависит от объема текста за вызов: все системы, кроме Stanza accurate, получали весь SynTagRus test одним вызовом, поэтому ее пик с остальными не сравнивается. Замер - Apple M3 Pro, Python 3.11, load average 2-3; у ruSyntax 0.2 с ruMorph 0.7 скорость и загрузка те же, что у 0.1, в пределах шума (поочередный замер при одной нагрузке), а память выросла на 8 МБ.</p>
+<p>Slovnet быстрее, но выбирает вершины без дерева, не дает морфологии и отстает по LAS на 6-31 пункт. Stanza accurate мерилась на первых 20 006 словах. Пик памяти зависит от объема текста за вызов: все системы, кроме Stanza accurate, получали весь SynTagRus test одним вызовом, поэтому ее пик с остальными не сравнивается. Замер - Apple M3 Pro, Python 3.11, load average около 3.</p>
 <h2 id="reproduce">Как воспроизвести<a class="headerlink" href="#reproduce" title="Permanent link">&para;</a></h2>
 <p>Скрипт <code>scripts/compare.py</code> скачивает тестовые части трибанков, скрипт оценки CoNLL 2018 и модели аналогов с проверкой SHA-256 (модели Stanza - ее загрузчиком с проверкой сумм файлов), разбирает наборы каждой системой и считает метрики, а скорость, загрузку и память меряет в отдельном процессе на систему, и пишет таблицы. Версии пакетов закреплены в <code>scripts/compare.py.lock</code>; ruSyntax берется из колеса, собранного из репозитория, а ruMorph и anySeg закрепляются в команде (их версии пишутся в результаты):</p>
 <div class="highlight"><pre><span></span><code>rm<span class="w"> </span>-rf<span class="w"> </span>target/compare/wheels
 uvx<span class="w"> </span>maturin@1.15.0<span class="w"> </span>build<span class="w"> </span>--release<span class="w"> </span>--locked<span class="w"> </span>-o<span class="w"> </span>target/compare/wheels
-uvx<span class="w"> </span>uv@0.13.5<span class="w"> </span>run<span class="w"> </span>--with<span class="w"> </span>target/compare/wheels/rusyntax-*.whl<span class="w"> </span>--with<span class="w"> </span><span class="nv">rumorph</span><span class="o">==</span><span class="m">0</span>.7.0<span class="w"> </span>--with<span class="w"> </span><span class="nv">anyseg</span><span class="o">==</span><span class="m">0</span>.5.0<span class="w"> </span><span class="se">\</span>
+uvx<span class="w"> </span>uv@0.13.5<span class="w"> </span>run<span class="w"> </span>--with<span class="w"> </span>target/compare/wheels/rusyntax-*.whl<span class="w"> </span>--with<span class="w"> </span><span class="nv">rumorph</span><span class="o">==</span><span class="m">0</span>.8.0<span class="w"> </span>--with<span class="w"> </span><span class="nv">anyseg</span><span class="o">==</span><span class="m">0</span>.6.0<span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>scripts/compare.py<span class="w"> </span>target/compare
 </code></pre></div>
 
@@ -1149,7 +1149,7 @@ uvx<span class="w"> </span>uv@0.13.5<span class="w"> </span>run<span class="w"> 
       
       
     
-    <a href="https://www.linkedin.com/in/kouki91/" target="_blank" rel="noopener" title="www.linkedin.com" class="md-social__link">
+    <a href="https://www.linkedin.com/in/sshkarin/" target="_blank" rel="noopener" title="www.linkedin.com" class="md-social__link">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3M135.4 416H69V202.2h66.5V416zM102.2 96a38.5 38.5 0 1 1 0 77 38.5 38.5 0 1 1 0-77m282.1 320h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9z"/></svg>
     </a>
   
