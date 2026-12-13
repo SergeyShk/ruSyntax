@@ -22,7 +22,7 @@ body:
     attributes:
       label: Версия ruSyntax
       description: "Вывод `rusyntax -V`: версии ruSyntax, anySeg и ruMorph"
-      placeholder: "rusyntax 0.2.0 (anyseg 0.5.0, rumorph 0.7.0)"
+      placeholder: "rusyntax 0.3.0 (anyseg 0.6.0, rumorph 0.8.0)"
     validations:
       required: true
   - type: input

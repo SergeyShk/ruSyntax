@@ -32,6 +32,22 @@ def test_version_matches_metadata():
     assert rusyntax.__version__ == importlib.metadata.version("rusyntax")
 
 
+@pytest.mark.skipif(".dev" in rusyntax.__version__, reason="тексты называют выпущенную версию")
+def test_release_texts():
+    # README крейта и страницы установки ведут на модель этой версии: модель другого формата не грузится;
+    # CITATION.cff передает эту версию Zenodo
+    version = rusyntax.__version__
+    minor = version.rsplit(".", 1)[0]
+    readme = (ROOT / "crates" / "rusyntax" / "README.md").read_text(encoding="utf-8")
+    assert f'rusyntax = "{minor}"' in readme
+    assert set(re.findall(r"ruSyntax/(?:raw|blob)/(\d[^/]*)/", readme)) == {version}
+    for page in ("installation.md", "installation.en.md"):
+        text = (ROOT / "docs" / page).read_text(encoding="utf-8")
+        assert set(re.findall(r"ruSyntax/raw/(\d[^/]*)/", text)) == {version}, page
+    citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    assert re.search(rf"^version: {re.escape(version)}$", citation, re.M)
+
+
 def test_crate_version():
     with (ROOT / "Cargo.toml").open("rb") as file:
         crate = tomllib.load(file)["workspace"]["package"]["version"]

@@ -221,7 +221,7 @@ def test_conllu_errors(tmp_path, parser):
 
 
 def test_conllu_errors_read_once(parser, monkeypatch):
-    # После неверного предложения остаток не перечитывается: чтений не больше двух на предложение
+    # После неверного предложения остаток не перечитывается: прочитано не больше трех длин входа
     reads = []
     read_conllu = anyseg.read_conllu
 
@@ -236,7 +236,7 @@ def test_conllu_errors_read_once(parser, monkeypatch):
     parsed = call("-i", "conllu", data=TAGGED.encode())[1]
     assert (code, out) == (1, (wrong + parsed) * 50)
     assert err.count("ожидается слово 3") == 50
-    assert len(reads) <= 2 * 100 + 1
+    assert sum(map(len, reads)) <= 3 * len(data)
 
 
 def test_conllu_old_relations(parser):
@@ -343,10 +343,15 @@ def test_encoding(tmp_path):
         "rusyntax: -: строка 7: не UTF-8, неверные байты заменены на U+FFFD\n",
     )
     assert "М�" in out
-    # Метка BOM внутри склеенного входа - ошибка предложения
+    # Метка BOM внутри склеенного входа - ошибка предложения, и после неверного тоже
     assert call("-i", "conllu", data=(TAGGED + "\ufeff" + TAGGED).encode())[0::2] == (
         1,
         "rusyntax: -: строка 7: нужно 10 столбцов через табуляцию, а не 1\n",
+    )
+    wrong = TAGGED.replace("3\tраму", "4\tраму")
+    assert call("-i", "conllu", data=(wrong + "\ufeff" + TAGGED).encode())[2] == (
+        'rusyntax: -: строка 5: ожидается слово 3, а не "4"\n'
+        "rusyntax: -: строка 7: нужно 10 столбцов через табуляцию, а не 1\n"
     )
 
 
