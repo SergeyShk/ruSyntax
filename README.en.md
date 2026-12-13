@@ -67,10 +67,10 @@ LAS from raw text on the test parts of the UD 2.19 treebanks (CoNLL 2018 script)
 
 | System | SynTagRus | Taiga | GSD | PUD | Poetry | Words/s |
 | :----- | --------: | ----: | --: | --: | -----: | ------: |
-| ruSyntax | 87.8 | **81.5** | **84.8** | 88.0 | **83.8** | 29,526 |
-| spaCy ru_core_news_sm | 81.8 | 71.5 | 75.8 | 86.2 | 65.1 | 10,368 |
-| Stanza | 91.2 | 77.6 | 78.0 | 88.2 | 73.4 | 1,098 |
-| Stanza accurate | **93.1** | 80.5 | 81.2 | **89.5** | 76.4 | 428 |
+| ruSyntax | 88.1 | **82.1** | **85.3** | 88.2 | **84.0** | 28,709 |
+| spaCy ru_core_news_sm | 81.8 | 71.5 | 75.8 | 86.2 | 65.1 | 10,326 |
+| Stanza | 91.2 | 77.6 | 78.0 | 88.2 | 73.4 | 1,110 |
+| Stanza accurate | **93.1** | 80.5 | 81.2 | **89.5** | 76.4 | 412 |
 
 The Stanza models are trained on SynTagRus, the ruSyntax model on Taiga, GSD and Poetry. The speed is one thread, with the morphology; other systems, metrics and measurement conditions are on the [Comparison](https://sergeyshk.github.io/ruSyntax/en/performance/) page.
 
