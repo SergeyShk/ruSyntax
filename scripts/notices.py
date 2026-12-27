@@ -23,6 +23,9 @@ HEADER = [
     "choice of licenses, the MIT license is the one used here, with the Unicode license of the Unicode",
     "data.",
     "",
+    "The musllinux wheels also carry libgcc_s of GCC (rusyntax.libs/): GPL-3.0-or-later with the GCC Runtime",
+    "Library Exception 3.1, https://www.gnu.org/licenses/gcc-exception-3.1.html",
+    "",
 ]
 # Файлы лицензии MIT и данных Unicode; у крейта без них - его единственная лицензия
 TEXTS = ("LICENSE-MIT", "LICENSE-UNICODE", "COPYRIGHT")

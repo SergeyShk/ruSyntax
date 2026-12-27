@@ -2,6 +2,9 @@ Licenses of the Rust crates linked into the Python module of ruSyntax. Where a c
 choice of licenses, the MIT license is the one used here, with the Unicode license of the Unicode
 data.
 
+The musllinux wheels also carry libgcc_s of GCC (rusyntax.libs/): GPL-3.0-or-later with the GCC Runtime
+Library Exception 3.1, https://www.gnu.org/licenses/gcc-exception-3.1.html
+
 ====================================================================================================
 cfg-if 1.0.5 (MIT OR Apache-2.0): https://github.com/rust-lang/cfg-if
 ====================================================================================================

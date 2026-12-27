@@ -84,12 +84,15 @@ def test_wheel_contents(tmp_path):
     (wheel,) = tmp_path.glob("*.whl")
     assert ("-abi3-" in wheel.name) != bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
     with zipfile.ZipFile(wheel) as archive:
-        names = set(archive.namelist())
+        sizes = {info.filename: info.file_size for info in archive.infolist()}
+    names = set(sizes)
     assert "rusyntax/py.typed" in names
     modules = [
         name for name in names if re.fullmatch(r"rusyntax/_rusyntax(\.[\w-]+)?\.(so|pyd)", name)
     ]
     assert len(modules) == 1
+    # Модель вшита в модуль
+    assert sizes[modules[0]] > (ROOT / "data" / "ru-syntax.bin").stat().st_size
     assert all(name.startswith(("rusyntax/", "rusyntax-")) for name in names)
     licenses = {name.rsplit("/", 1)[1] for name in names if "/licenses/" in name}
     assert licenses == {"LICENSE.txt", "LICENSE-MODEL.txt", "THIRD-PARTY-NOTICES.txt"}

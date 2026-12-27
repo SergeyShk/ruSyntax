@@ -53,7 +53,7 @@ format: deps ## Отформатировать код
 
 mypy: deps ## Проверить типы с помощью mypy и заглушку типов модуля на Rust с помощью stubtest
 	uv run mypy
-	uv run python -m mypy.stubtest rusyntax._rusyntax
+	uv run python -m mypy.stubtest rusyntax
 
 rust-lint: uv ## Проверить код Rust с помощью rustfmt и clippy
 ifeq ($(MODE), ci)
