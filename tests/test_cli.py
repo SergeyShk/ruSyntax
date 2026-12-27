@@ -360,6 +360,22 @@ def test_conllu_line_ends_and_pieces(parser):
     assert (code, err) == (1, "rusyntax: -: строка 1: нужно 10 столбцов через табуляцию, а не 1\n")
 
 
+def test_read_error():
+    # Прочитанное до ошибки чтения разбирается
+    class Failing(Chunks):
+        def read(self, size):
+            if not self.data:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            return super().read(size)
+
+    paragraph = "Кот спит.\n\n".encode()
+    data = (paragraph * command.CHUNK)[: 2 * command.CHUNK]
+    stdout, stderr = io.BytesIO(), io.StringIO()
+    assert command.run([], Failing(data, command.CHUNK), stdout, stderr) == 1
+    assert stderr.getvalue() == f"rusyntax: -: {os.strerror(errno.EIO)}\n"
+    assert len(sentence_ids(stdout.getvalue().decode())) == len(data) // len(paragraph)
+
+
 def test_crlf_split_between_reads():
     # Кусок чтения кончается между CR и LF: пустой строки посреди предложения нет
     pieces: list[bytes] = []
