@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import anyseg
@@ -53,6 +54,19 @@ def sentence_ids(conllu):
     return [int(number) for number in re.findall(r"^# sent_id = (\d+)$", conllu, re.MULTILINE)]
 
 
+def rumorph_conllu(*files):
+    return subprocess.run(
+        [sys.executable, "-m", "rumorph", "-f", "conllu", *map(str, files)],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout
+
+
+def without_syntax(conllu):
+    return [re.sub(r"^((?:[^\t]*\t){6})[^\t]*\t[^\t]*", r"\1_\t_", line) for line in conllu]
+
+
 class Chunks:
     """Вход по size байт за чтение: куски кончаются посреди строк и символов"""
 
@@ -86,16 +100,7 @@ def test_text_like_rumorph(tmp_path):
     assert (code, err) == (0, "")
     assert out.count("# newdoc\n") == 2
     assert sentence_ids(out) == [1, 2, 3, 4, 5]
-    morphology = subprocess.run(
-        [sys.executable, "-m", "rumorph", "-f", "conllu", str(first), str(second)],
-        capture_output=True,
-        encoding="utf-8",
-        check=True,
-    ).stdout
-
-    def without_syntax(conllu):
-        return [re.sub(r"^((?:[^\t]*\t){6})[^\t]*\t[^\t]*", r"\1_\t_", line) for line in conllu]
-
+    morphology = rumorph_conllu(first, second)
     assert without_syntax(out.splitlines()) == without_syntax(morphology.splitlines())
 
 
@@ -110,6 +115,72 @@ def test_text_in_pieces(parser):
     stdout = io.BytesIO()
     assert command.run([], Chunks(TEXT.encode()), stdout, io.StringIO()) == 0
     assert stdout.getvalue().decode() == parser.parse_text(TEXT).to_conllu()
+
+
+def test_pieces_like_rumorph(tmp_path):
+    # Абзац без пустых строк длиннее 256 КиБ приходит кусками, а выводится как в целом тексте
+    path = tmp_path / "lines.txt"
+    path.write_text("  Длиннющееслово превосходнейшее.\n" * 5500, encoding="utf-8")
+    code, out, err = call(str(path))
+    assert (code, err) == (0, "")
+    assert without_syntax(out.splitlines()) == without_syntax(rumorph_conllu(path).splitlines())
+
+
+def test_pieces_go_out_at_once():
+    # Кусок длинного абзаца выводится до чтения следующего: медленный источник получает разбор того,
+    # что уже отдал
+    data = ("Длиннющееслово превосходнейшее.\n" * 5100).encode()
+    reads: list[bytes] = []
+
+    class Slow:
+        def read(self, size):
+            if len(reads) == 5:
+                assert stdout.getvalue().count(b"# sent_id") > 4000
+            chunk = data[len(reads) * size : (len(reads) + 1) * size]
+            reads.append(chunk)
+            return chunk
+
+    stdout, whole = io.BytesIO(), io.BytesIO()
+    assert command.run([], Slow(), stdout, io.StringIO()) == 0
+    assert command.run([], io.BytesIO(data), whole, io.StringIO()) == 0
+    assert stdout.getvalue() == whole.getvalue()
+
+
+def test_pipe_gives_what_has_come():
+    # Полное чтение канала, которое кончилось посреди строки: абзацы до нее разбираются раньше, чем
+    # команда ждет остаток
+    data = ("Кот спит.\n\n" * 5000).encode()
+    more = threading.Event()
+    reader, writer = os.pipe()
+
+    class Pipe:
+        def __init__(self):
+            self.reads = 0
+
+        def fileno(self):
+            return reader
+
+        def read(self, size):
+            self.reads += 1
+            if self.reads == 1:
+                return data[:size]
+            more.wait(10)
+            return data[size:] if self.reads == 2 else b""
+
+    stdout = io.BytesIO()
+    worker = threading.Thread(target=command.run, args=([], Pipe(), stdout, io.StringIO()))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 5
+        while b"# sent_id" not in stdout.getvalue() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert len(sentence_ids(stdout.getvalue().decode())) > 3000
+    finally:
+        more.set()
+        worker.join()
+        os.close(reader)
+        os.close(writer)
+    assert len(sentence_ids(stdout.getvalue().decode())) == 5000
 
 
 def test_long_line(parser):
@@ -328,6 +399,11 @@ def test_encoding(tmp_path):
         "",
         f"rusyntax: {subtitles}: файл не в UTF-8 (строка 3)\n",
     )
+    # Строка cp1251 после первых кусков файла: абзацы, прочитанные до нее, разбираются
+    late = "The cat sleeps.\n\n" * 4500 + "Кот спит.\n"
+    code, out, err = call(data=late.encode("cp1251"))
+    assert (code, err) == (1, "rusyntax: -: файл не в UTF-8 (строка 9001)\n")
+    assert len(sentence_ids(out)) > 3800
     assert (
         call(data="Кот спит\n".encode("utf-16"))[2] == "rusyntax: -: файл не в UTF-8 (строка 1)\n"
     )
@@ -408,6 +484,40 @@ def test_output_file(tmp_path):
                 )
             assert result.returncode == 1, name
             assert path.read_text(encoding="utf-8") == TEXT
+        # Стандартный вывод дописывается во входной файл
+        with path.open("ab") as stdout:
+            result = subprocess.run(
+                [sys.executable, "-m", "rusyntax", str(path)],
+                stdout=stdout,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+        assert result.returncode == 1
+        assert result.stderr.decode() == (
+            "rusyntax: стандартный вывод совпадает с входным файлом или файлом модели\n"
+        )
+        assert path.read_text(encoding="utf-8") == TEXT
+
+
+def test_closed_stdout(tmp_path, monkeypatch):
+    # Закрытый стандартный вывод (>&-) - ошибка: результат некуда писать
+    message = "rusyntax: стандартный вывод закрыт\n"
+    path = tmp_path / "text.conllu"
+    for args in ([], ["-V"]):
+        stderr = io.StringIO()
+        assert command.run(args, io.BytesIO(TEXT.encode()), None, stderr) == 1
+        assert stderr.getvalue() == message
+    stderr = io.StringIO()
+    assert command.run(["-o", str(path)], io.BytesIO(TEXT.encode()), None, stderr) == 0
+    assert path.read_text(encoding="utf-8") == call(data=TEXT.encode())[1]
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", io.TextIOWrapper(raw, encoding="utf-8"))
+    monkeypatch.setattr(sys, "argv", ["rusyntax", "-V"])
+    with pytest.raises(SystemExit) as exit_info:
+        command.main()
+    assert exit_info.value.code == 1
+    assert raw.getvalue().decode() == message
 
 
 def test_model_option(tmp_path, monkeypatch):
@@ -530,6 +640,28 @@ def test_write_errors():
     assert (
         stderr.getvalue() == "rusyntax: -: строка 3: не UTF-8, неверные байты заменены на U+FFFD\n"
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="нет предела размера файла")
+def test_write_error_at_exit(tmp_path):
+    # Остаток буфера после ошибки записи не пишется снова при выходе из Python
+    import resource
+
+    def limit():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (100, 100))
+
+    with (tmp_path / "out.conllu").open("wb") as stdout:
+        result = subprocess.run(
+            # -B: с пределом Python мог бы записать часть файла .pyc
+            [sys.executable, "-B", "-m", "rusyntax"],
+            input=TEXT.encode(),
+            stdout=stdout,
+            stderr=subprocess.PIPE,
+            preexec_fn=limit,
+            check=False,
+        )
+    message = f"rusyntax: ошибка записи: [Errno {errno.EFBIG}] {os.strerror(errno.EFBIG)}\n"
+    assert (result.returncode, result.stderr.decode()) == (1, message)
 
 
 def test_closed_pipe(tmp_path):

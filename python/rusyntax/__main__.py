@@ -201,10 +201,12 @@ class Input:
 
     Описание:
         Байты читаются кусками и отдаются целыми строками, а строка длиннее куска - частями
-        по границам символов. Неверные байты UTF-8 и NUL до первой строки UTF-8 с не-ASCII
-        символами значат другую кодировку файла (cp1251, UTF-16), после - испорченную строку:
-        ее неверные байты заменяются на U+FFFD. Перед каждым чтением, которое может ждать
-        ввода, вызывается waiting: результат уже разобранного успевает уйти к читателю
+        по границам символов; чтение файла дает столько байт, сколько просят, как сам файл,
+        а чтение канала или терминала - то, что пришло. Неверные байты UTF-8 и NUL до первой
+        строки UTF-8 с не-ASCII символами значат другую кодировку файла (cp1251, UTF-16),
+        после - испорченную строку: ее неверные байты заменяются на U+FFFD. Перед каждым
+        чтением, которое может ждать ввода, вызывается waiting: результат уже разобранного
+        успевает уйти к читателю
 
     Аргументы:
         raw (_Raw): Файл, открытый на чтение в двоичном режиме без буфера
@@ -220,6 +222,11 @@ class Input:
         self._utf8 = False
         self._start = True
         self._end = False
+        # Последний кусок короче запрошенного: следующее чтение может ждать ввода
+        self._short = False
+        self._file = _regular(raw)
+        # Ошибка кодировки, до которой прочитанные байты еще не отданы
+        self._failed: EncodingError | None = None
         # Первая строка, в которой неверные байты заменены на U+FFFD
         self.invalid: int | None = None
 
@@ -237,8 +244,20 @@ class Input:
             EncodingError: Если вход не в UTF-8
             OSError: Если файл не читается
         """
-        while not self._ready and not self._end:
-            self._fill()
+        while len(self._ready) < size and not self._end:
+            # Канал и терминал могут ждать остаток строки
+            if self._ready and (self._short or not self._file):
+                break
+            if self._failed is not None:
+                break
+            try:
+                self._fill()
+            except EncodingError as error:
+                if not self._ready:
+                    raise
+                self._failed = error
+        if not self._ready and self._failed is not None:
+            raise self._failed
         ready, self._ready = self._ready[:size], self._ready[size:]
         return ready
 
@@ -251,6 +270,7 @@ class Input:
         if self._start and data.startswith((b"\xff\xfe", b"\xfe\xff")):
             raise EncodingError(1)
         self._start = self._start and not data
+        self._short = len(data) < CHUNK
         if not data:
             self._end = True
             chunk, self._rest = self._rest, b""
@@ -264,7 +284,7 @@ class Input:
                     return
                 cut = _boundary(data)
             chunk, self._rest = data[:cut], data[cut:]
-        self._ready = self._check(chunk)
+        self._ready += self._check(chunk)
 
     def _check(self, chunk: bytes) -> bytes:
         if self._utf8 or b"\0" not in chunk:
@@ -335,6 +355,15 @@ class Input:
             yield number, line
         if rest:
             yield number + 1, rest
+
+
+def _regular(raw: _Raw) -> bool:
+    """Вход - обычный файл или объект без дескриптора: его чтение не ждет"""
+    try:
+        mode = os.fstat(raw.fileno()).st_mode  # type: ignore[attr-defined]
+    except (AttributeError, OSError, ValueError):
+        return True
+    return stat.S_ISREG(mode)
 
 
 def _boundary(data: bytes) -> int:
@@ -462,7 +491,8 @@ class Command:
 
         Описание:
             Файл начинает комментарий newdoc, абзац - newpar; номера предложений идут подряд
-            по всем файлам, как у команд anyseg и rumorph
+            по всем файлам, как у команд anyseg и rumorph. Абзац без пустых строк длиннее
+            256 КиБ приходит кусками, а выводится как в целом тексте
 
         Аргументы:
             source (Input): Вход
@@ -474,13 +504,12 @@ class Command:
                 continue
             self.analyzer.annotate(document)
             probs = self.parser.annotate(document, probs=self.probs)
-            conllu = _with_probs(document.to_conllu(), probs).removeprefix("# newdoc\n")
-            if stream.continued:
-                conllu = conllu.removeprefix("# newpar\n")
-            conllu = SENT_ID.sub(self._sent_id, conllu)
+            conllu = document.to_conllu(continued=stream.continued, cut=stream.cut)
+            conllu = SENT_ID.sub(self._sent_id, conllu.removeprefix("# newdoc\n"))
             self._sentences += len(document.sentences)
-            self.output.write("# newdoc\n" + conllu if newdoc else conllu)
-            newdoc = False
+            if newdoc:
+                conllu, newdoc = "# newdoc\n" + conllu, False
+            self.output.write(_with_probs(conllu, probs))
 
     def _sent_id(self, match: re.Match[str]) -> str:
         return f"# sent_id = {int(match[1]) + self._sentences}"
@@ -528,7 +557,7 @@ class Command:
                 try:
                     anyseg.read_conllu(_join([block]))
                 except ValueError as found:
-                    _, earlier = _locate([block], found)
+                    earlier = _located(block, found)
                     error = earlier if earlier.line < error.line else error
                 self._skip(block, error, failed)
                 continue
@@ -552,7 +581,7 @@ class Command:
                 except ValueError as error:
                     self._run(good, failed)
                     good = []
-                    self._skip(block, _locate([block], error)[1], failed)
+                    self._skip(block, _located(block, error), failed)
                 else:
                     good.append(block)
             self._run(good, failed)
@@ -603,32 +632,25 @@ def _unparsed(line: str) -> str:
     return "\t".join(fields)
 
 
-def _locate(blocks: list[Block], error: ValueError) -> tuple[int, InputError]:
-    """Ошибка чтения CoNLL-U anySeg: номер предложения и ошибка с номером строки в файле по-русски"""
+def _located(block: Block, error: ValueError) -> InputError:
+    """Ошибка чтения CoNLL-U предложения anySeg с номером строки в файле, по-русски"""
     match = CONLLU_ERROR.fullmatch(str(error))
-    line = int(match[1]) if match else 1
-    index, first = 0, 1
-    while index + 1 < len(blocks) and first + len(blocks[index].lines) < line:
-        first += len(blocks[index].lines) + 1
-        index += 1
     message = match[2] if match else str(error)
     for pattern, russian in CONLLU_MESSAGES:
         message = pattern.sub(russian, message)
     # Ошибку предложения целиком anySeg ставит на пустую строку после него: номер - его первая строка
-    offset = line - first
-    if offset >= len(blocks[index].lines):
-        offset = 0
-    return index, InputError(blocks[index].start + offset, message)
+    offset = int(match[1]) - 1 if match else 0
+    return InputError(block.start + (offset if offset < len(block.lines) else 0), message)
 
 
-def run(args: Sequence[str], stdin: _Raw | None, stdout: BinaryIO, stderr: TextIO) -> int:
+def run(args: Sequence[str], stdin: _Raw | None, stdout: BinaryIO | None, stderr: TextIO) -> int:
     """
     Выполнение команды rusyntax
 
     Аргументы:
         args (Sequence[str]): Аргументы без имени программы
         stdin (_Raw | None): Стандартный ввод в двоичном режиме
-        stdout (BinaryIO): Стандартный вывод в двоичном режиме
+        stdout (BinaryIO | None): Стандартный вывод в двоичном режиме; None - он закрыт
         stderr (TextIO): Поток сообщений об ошибках
 
     Вывод:
@@ -646,6 +668,12 @@ def run(args: Sequence[str], stdin: _Raw | None, stdout: BinaryIO, stderr: TextI
     except UsageError as error:
         report(f"{error}\nСправка: rusyntax --help")
         return 2
+    if stdout is None:
+        if isinstance(options, str) or options.output is None:
+            report("стандартный вывод закрыт")
+            return 1
+        # С -o в стандартный вывод ничего не идет
+        stdout = io.BytesIO()
     if isinstance(options, str):
         versions = f"anyseg {anyseg.__version__}, rumorph {rumorph.__version__}"
         text = HELP if options == "help" else f"rusyntax {__version__} ({versions})\n"
@@ -671,13 +699,10 @@ def run(args: Sequence[str], stdin: _Raw | None, stdout: BinaryIO, stderr: TextI
             report(str(error))
         return 1
     files = options.files or ["-"]
-    if options.output is None:
-        output = Output(stdout, interactive=_isatty(stdout))
-    else:
-        opened = _open_output(options, files, stdin, report)
-        if opened is None:
-            return 1
-        output = Output(opened, interactive=False)
+    opened = _open_output(options, files, stdin, stdout, report)
+    if opened is None:
+        return 1
+    output = Output(opened, interactive=options.output is None and _isatty(opened))
     command = Command(parser, output, options.probs)
     code = 0
     try:
@@ -739,12 +764,17 @@ class _Empty:
 
 
 def _open_output(
-    options: Options, files: list[str], stdin: _Raw | None, report: Callable[[str], None]
+    options: Options,
+    files: list[str],
+    stdin: _Raw | None,
+    stdout: BinaryIO,
+    report: Callable[[str], None],
 ) -> BinaryIO | None:
-    """Файл вывода, создаваемый заново; None - он не создается или затер бы вход или модель"""
-    path = options.output or ""
-    with contextlib.suppress(OSError):
-        target = os.stat(path)
+    """Файл -o, создаваемый заново, или стандартный вывод; None - файл не создается или вывод затер
+    бы или дописал вход или модель"""
+    path = options.output
+    with contextlib.suppress(OSError, AttributeError, ValueError):
+        target = os.fstat(stdout.fileno()) if path is None else os.stat(path)
         if stat.S_ISREG(target.st_mode):
             sources: list[os.stat_result] = []
             for file in files:
@@ -757,8 +787,14 @@ def _open_output(
                 with contextlib.suppress(OSError):
                     sources.append(os.stat(options.model))
             if any(os.path.samestat(target, source) for source in sources):
-                report(f"{path}: файл вывода совпадает с входным файлом или файлом модели")
+                report(
+                    "стандартный вывод совпадает с входным файлом или файлом модели"
+                    if path is None
+                    else f"{path}: файл вывода совпадает с входным файлом или файлом модели"
+                )
                 return None
+    if path is None:
+        return stdout
     try:
         return open(path, "wb")
     except OSError as error:
@@ -806,14 +842,13 @@ def _write_error(error: WriteError, stdout: BinaryIO | None, report: Callable[[s
     )
     if not closed:
         report(f"ошибка записи: {error.error}")
-        return 1
-    # Остаток буфера уходит в никуда, а не в закрытый канал при выходе из Python
+    # Остаток буфера уходит в никуда, а не в ту же ошибку при выходе из Python
     if stdout is not None:
         with contextlib.suppress(OSError, ValueError, AttributeError):
             null = os.open(os.devnull, os.O_WRONLY)
             os.dup2(null, stdout.fileno())
             os.close(null)
-    return 0
+    return 0 if closed else 1
 
 
 def main() -> NoReturn:
@@ -834,9 +869,9 @@ def main() -> NoReturn:
     main_thread = threading.current_thread() is threading.main_thread()
     if main_thread and signal.getsignal(signal.SIGINT) is signal.default_int_handler:
         handler = signal.signal(signal.SIGINT, signal.SIG_DFL)
-    # Без консоли (pythonw) стандартных потоков нет
+    # Без консоли (pythonw) или с закрытым дескриптором стандартных потоков нет
     stdin = getattr(sys.stdin, "buffer", None)
-    stdout = getattr(sys.stdout, "buffer", None) or io.BytesIO()
+    stdout = getattr(sys.stdout, "buffer", None)
     stderr: TextIO = sys.stderr or io.StringIO()
     # Сообщения в файл или канал - в UTF-8, как результат и как у команд anyseg и rumorph (в Windows
     # Python до 3.15 пишет их в кодировке ANSI); консоль Python и так пишет в Юникоде
