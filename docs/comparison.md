@@ -6,7 +6,7 @@
 
 Эталон - тестовые части трибанков [UD_Russian-SynTagRus](https://github.com/UniversalDependencies/UD_Russian-SynTagRus), [UD_Russian-Taiga](https://github.com/UniversalDependencies/UD_Russian-Taiga), [UD_Russian-GSD](https://github.com/UniversalDependencies/UD_Russian-GSD), [UD_Russian-PUD](https://github.com/UniversalDependencies/UD_Russian-PUD) и [UD_Russian-Poetry](https://github.com/UniversalDependencies/UD_Russian-Poetry) из релиза UD 2.19. Метрики - официального скрипта CoNLL 2018: UAS - доля слов с верной вершиной, LAS - с верными вершиной и типом связи (без подтипа); знаки препинания считаются. Соглашения разметки у трибанков разные, поэтому сравнивать стоит системы на одном наборе, а не наборы между собой.
 
-На чем обучены модели: ruSyntax - Taiga, GSD и Poetry; Stanza и Stanza accurate (с трансформером rubert-base-cased) - SynTagRus из UD 2.18, и его тестовая часть для них своя; spaCy ru_core_news_sm и Slovnet - Nerus, новости, размеченные автоматически; UDPipe 1 - SynTagRus из UD 2.5, соглашения меток которого с тех пор поменялись, поэтому его LAS занижен сильнее UAS.
+На чем обучены модели: ruSyntax - Taiga, GSD и Poetry; Stanza и Stanza accurate (с трансформером rubert-base-cased) - SynTagRus из UD 2.18, и его тестовая часть для них своя; модели spaCy и Slovnet - Nerus, новости, размеченные автоматически; UDPipe 1 - SynTagRus из UD 2.5, соглашения меток которого с тех пор поменялись, поэтому его LAS занижен сильнее UAS.
 
 ### Сырой текст { #raw }
 
@@ -14,8 +14,10 @@
 
 | Система | SynTagRus | Taiga | GSD | PUD | Poetry |
 | :------ | --------: | ----: | --: | --: | -----: |
-| ruSyntax | 90,9 / 88,1 | 85,2 / **82,1** | 89,0 / **85,3** | 92,5 / 88,2 | 87,1 / **84,0** |
+| ruSyntax | 90,9 / 88,1 | 85,2 / **82,1** | 89,1 / **85,3** | 92,5 / 88,2 | 87,1 / **84,0** |
 | spaCy ru_core_news_sm | 85,7 / 81,8 | 76,6 / 71,5 | 79,5 / 75,8 | 90,1 / 86,2 | 71,3 / 65,1 |
+| spaCy ru_core_news_md | 85,7 / 81,9 | 76,6 / 71,7 | 80,8 / 77,1 | 90,1 / 86,1 | 71,4 / 65,8 |
+| spaCy ru_core_news_lg | 85,9 / 82,1 | 76,6 / 71,6 | 80,5 / 76,9 | 90,1 / 86,2 | 72,1 / 66,3 |
 | Stanza | 93,0 / 91,2 | 81,5 / 77,6 | 81,4 / 78,0 | 92,7 / 88,2 | 77,9 / 73,4 |
 | Stanza accurate | 94,6 / **93,1** | 84,0 / 80,5 | 84,6 / 81,2 | 93,8 / **89,5** | 80,1 / 76,4 |
 | Slovnet (Natasha) | 79,7 / 75,8 | 68,2 / 63,0 | 72,9 / 68,8 | 86,5 / 82,1 | 59,5 / 53,0 |
@@ -31,6 +33,8 @@
     | :------ | --------: | ----: | --: | --: | -----: |
     | ruSyntax (anySeg) | 99,6 / 98,9 | 99,1 / 89,8 | 99,2 / 96,6 | 99,8 / 99,2 | 99,6 / 95,9 |
     | spaCy ru_core_news_sm | 98,4 / 95,4 | 96,8 / 80,4 | 94,7 / 85,8 | 98,5 / 96,5 | 98,3 / 94,2 |
+    | spaCy ru_core_news_md | 98,4 / 95,0 | 96,8 / 82,4 | 94,7 / 91,2 | 98,5 / 96,4 | 98,3 / 93,5 |
+    | spaCy ru_core_news_lg | 98,4 / 94,5 | 96,8 / 79,9 | 94,7 / 92,0 | 98,5 / 96,0 | 98,3 / 93,2 |
     | Stanza | 99,8 / 98,6 | 95,5 / 88,7 | 91,6 / 95,5 | 99,5 / 99,2 | 95,2 / 88,2 |
     | Stanza accurate | 99,7 / 98,8 | 95,8 / 87,8 | 92,8 / 96,0 | 99,6 / 99,2 | 95,5 / 74,8 |
     | Slovnet (Natasha, razdel) | 98,7 / 98,4 | 95,8 / 89,8 | 92,6 / 91,3 | 99,3 / 99,0 | 99,2 / 92,2 |
@@ -42,8 +46,10 @@
 
 | Система | SynTagRus | Taiga | GSD | PUD | Poetry |
 | :------ | --------: | ----: | --: | --: | -----: |
-| ruSyntax | 91,3 / 88,5 | 87,0 / 83,8 | 90,3 / **86,4** | 92,9 / 88,5 | 88,0 / **85,0** |
+| ruSyntax | 91,3 / 88,5 | 87,0 / 83,8 | 90,4 / **86,4** | 92,9 / 88,5 | 88,0 / **85,0** |
 | spaCy ru_core_news_sm | 87,0 / 82,9 | 80,1 / 74,3 | 84,5 / 80,1 | 91,5 / 87,3 | 73,3 / 66,7 |
+| spaCy ru_core_news_md | 87,2 / 83,1 | 79,9 / 74,2 | 85,5 / 81,2 | 91,6 / 87,4 | 73,2 / 67,3 |
+| spaCy ru_core_news_lg | 87,3 / 83,3 | 80,2 / 74,6 | 86,5 / 81,7 | 91,8 / 87,7 | 73,9 / 68,0 |
 | Stanza | 93,4 / 91,6 | 85,8 / 81,5 | 87,0 / 82,8 | 93,5 / 88,9 | 83,0 / 78,5 |
 | Stanza accurate | 95,1 / **93,6** | 88,5 / **84,5** | 90,2 / 86,2 | 94,5 / **90,1** | 87,8 / 84,0 |
 | Slovnet (Natasha) | 80,8 / 76,7 | 72,4 / 66,2 | 78,8 / 74,3 | 87,2 / 82,6 | 60,2 / 53,5 |
@@ -73,6 +79,6 @@ Slovnet быстрее, но выбирает вершины без дерева
 ``` bash
 rm -rf target/compare/wheels
 uvx maturin@1.15.0 build --release --locked -o target/compare/wheels
-uvx uv@0.13.5 run --with target/compare/wheels/rusyntax-*.whl --with rumorph==0.8.0 --with anyseg==0.6.0 \
+uvx uv@0.13.5 run --with target/compare/wheels/rusyntax-*.whl --with rumorph==0.8.0 --with anyseg==0.7.0 \
     scripts/compare.py target/compare
 ```

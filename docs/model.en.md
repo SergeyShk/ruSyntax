@@ -1,6 +1,6 @@
 # Model
 
-The package model is built into the extension module: no weights file is needed, and `Parser()` loads it in 7 ms. Quality and speed compared with other parsers are on the [Comparison](performance.md) page.
+The package model is built into the extension module: no weights file is needed, and `Parser()` loads it in 7 ms. Quality and speed compared with other parsers are on the [Comparison](comparison.md) page.
 
 ## Architecture { #architecture }
 
@@ -25,6 +25,23 @@ For every word the model scores every word of the sentence and the root as a hea
 The model is trained on the training parts of the treebanks [UD_Russian-Taiga](https://github.com/UniversalDependencies/UD_Russian-Taiga), [UD_Russian-GSD](https://github.com/UniversalDependencies/UD_Russian-GSD) and [UD_Russian-Poetry](https://github.com/UniversalDependencies/UD_Russian-Poetry) of the UD 2.19 release - 1.85 million words of blogs, social media, reviews, Wikipedia, educational and popular science texts, children's literature, news and poetry. [UD_Russian-SynTagRus](https://github.com/UniversalDependencies/UD_Russian-SynTagRus) is distributed under the CC BY-NC-SA 4.0 license, which forbids commercial use, and is not part of the training: the model is only tested on it. The lemmas, parts of speech and features of the training words are given by ruMorph 0.8 in context - so the model learns on the tags of the same analyzer the user has, not on the gold ones. The training parts of Taiga, GSD and Poetry are part of the training of ruMorph too, and on Taiga and Poetry its tags there are notably more accurate than on new text: the part of speech and features together are right for 93.9 % of the words of Taiga train against 90.1 % of dev (for GSD the gap is small). So for an ambiguous word of Taiga and Poetry train the next ruMorph analysis with other tags is taken with probability 9 % and 4 %: the tags of train become as accurate as on dev. Every feature of a word is dropped in training with probability 10 %, so that the model does not depend on complete features: with only the gender and the tense of verbs left, LAS on Taiga dev falls by 0.4 points. Like the form, the lemma is replaced by the unknown one in training with probability 25 %: the model learns to parse both a word without a lemma and a word whose lemma is not among the frequent ones. The training point is chosen by the mean LAS of the development parts of Taiga and GSD.
 
 `make model` reproduces the training: `scripts/export_ud.py` downloads the treebanks and checks their SHA-256, `scripts/train.py` with pinned package versions (`scripts/train.py.lock`) trains the model - about 50 minutes on an Apple M3 Pro (MPS) - and writes the weights to `data/ru-syntax.bin`. On MPS and GPU training is non-deterministic: a rerun gives close but not the same weights. Together with the weights it writes `data/check.conllu` - the parse of 300 sentences by the same model in PyTorch: a test of the crate checks the Rust forward pass against it.
+
+## Quality { #quality }
+
+LAS on the test parts of the UD 2.19 treebanks (the CoNLL 2018 evaluation script, punctuation included), %:
+
+| Input | SynTagRus | Taiga | GSD | PUD | Poetry |
+| :---- | --: | --: | --: | --: | --: |
+| Text through anySeg and ruMorph | 88.1 | 82.1 | 85.3 | 88.2 | 84.0 |
+| Gold words with ruMorph tags | 88.5 | 83.8 | 86.4 | 88.5 | 85.0 |
+
+The first line is what `parse_text` and the command give for raw text; the second leaves out the errors of the segmenter. Taiga, GSD and Poetry are the treebanks of the training, while SynTagRus and PUD (sentences of news and Wikipedia) are new to the model.
+
+## Conventions { #conventions }
+
+The relations follow the [Universal Dependencies](https://universaldependencies.org/u/dep/) guidelines and the annotation of the training treebanks. The dative of a recipient and of the one who feels a state is `iobj` («Он дал книгу другу», «Мне холодно»), the agent of a passive form `obl:agent` («Дом построен рабочими»). A nominal adverbial of time is `obl:tmod` («Он работал всю ночь», «В 2020 году вышел фильм»). A numeral that governs the case of its noun is `nummod:gov` («Пять книг лежат на столе»). A participial phrase is `acl`, a clause with «который» `acl:relcl`, a converb phrase `advcl`. An apposition is `appos` («город Москва»), the second part of a name `flat:name` («Анна Петрова»).
+
+Coordination has the most errors: on the dev parts of Taiga and GSD the head and the relation are right for 68 % of the conjuncts (`conj`). Nominal dependents of nouns and of verbs are confused both ways: 7 % of the words with `obl` get `nmod`, and as many the other way round. Of the frequent relations those loosely connected to the sentence are found worst: 51 % of `parataxis` and 57 % of `appos`.
 
 ## Custom model { #custom }
 
