@@ -59,7 +59,7 @@ Splits the text into sentences and words with the [anySeg](https://github.com/Se
 
 | Parameter | Type | Default | Description |
 | :-------- | :--- | :------ | :---------- |
-| `text` | `str` | | The text |
+| `text` | `str` | - | The text |
 | `segmenter` | `anyseg.Segmenter` | `None` | A segmenter or an object with the `segment` method; by default `Segmenter("ru")` |
 | `analyzer` | `rumorph.Analyzer` | `None` | A morphological analyzer or an object with the `annotate` method, which fills the document or returns a new one; by default `Analyzer()` |
 | `probs` | `bool` | `False` | Return the probabilities of the words too |
@@ -143,13 +143,13 @@ parse(words, upos, feats, lemmas=None, *, probs=False)
 
 The head and relation of every word of the sentence in the same order; an empty sentence gives an empty list. The words come with their part of speech, features and lemma in the UD annotation - as ruMorph gives them. The part of speech is one of the 17 UD parts of speech in capitals (`NOUN`, `VERB`, `X`): with other tags, lowercase or OpenCorpora ones for example, the model would parse almost at random, so they are an error. The features are a CoNLL-U field (`Case=Nom|Number=Sing`) or a dictionary, like `feats` of a ruMorph analysis; `_`, an empty string, an empty dictionary or `None` mean no features. Features unknown to the model are skipped. Without features LAS on dev is 2.1 points lower, with only case, gender and number 0.8 lower. The lemma is like `lemma` of a ruMorph analysis; it is read like the form: case, «ё» and stress marks do not matter. A word without a lemma (`lemmas=None` or `None` for the word) is parsed like a word with a lemma unknown to the model; without lemmas LAS on dev is 0.4 points lower. Parsing runs without the GIL.
 
-| Parameter | Type | Description |
-| :-------- | :--- | :---------- |
-| `words` | `Iterable[str]` | The word forms |
-| `upos` | `Iterable[str]` | The UD parts of speech |
-| `feats` | `Iterable[str \| Mapping[str, str] \| None]` | The UD features of every word |
-| `lemmas` | `Iterable[str \| None]` / `None` | The lemmas of the words; no lemmas by default |
-| `probs` | `bool` | Add the [probabilities](#probs) of the head and the relation: quadruples instead of pairs |
+| Parameter | Type | Default | Description |
+| :-------- | :--- | :------ | :---------- |
+| `words` | `Iterable[str]` | - | The word forms |
+| `upos` | `Iterable[str]` | - | The UD parts of speech |
+| `feats` | `Iterable[str \| Mapping[str, str] \| None]` | - | The UD features of every word |
+| `lemmas` | `Iterable[str \| None]` / `None` | `None` | The lemmas of the words; `None` - no lemmas |
+| `probs` | `bool` | `False` | Add the [probabilities](#probs) of the head and the relation: quadruples instead of pairs |
 
 Exceptions:
 
