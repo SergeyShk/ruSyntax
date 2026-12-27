@@ -41,7 +41,7 @@ The first line is what `parse_text` and the command give for raw text; the secon
 
 The relations follow the [Universal Dependencies](https://universaldependencies.org/u/dep/) guidelines and the annotation of the training treebanks. The dative of a recipient and of the one who feels a state is `iobj` («Он дал книгу другу», «Мне холодно»), the agent of a passive form `obl:agent` («Дом построен рабочими»). A nominal adverbial of time is `obl:tmod` («Он работал всю ночь», «В 2020 году вышел фильм»). A numeral that governs the case of its noun is `nummod:gov` («Пять книг лежат на столе»). A participial phrase is `acl`, a clause with «который» `acl:relcl`, a converb phrase `advcl`. An apposition is `appos` («город Москва»), the second part of a name `flat:name` («Анна Петрова»).
 
-Coordination has the most errors: on the dev parts of Taiga and GSD the head and the relation are right for 68 % of the conjuncts (`conj`). Nominal dependents of nouns and of verbs are confused both ways: 7 % of the words with `obl` get `nmod`, and as many the other way round. Of the frequent relations those loosely connected to the sentence are found worst: 51 % of `parataxis` and 57 % of `appos`.
+Coordination has the most errors: on the dev parts of Taiga and GSD the head and the relation are right for 68 % of the conjuncts (`conj`). Nominal dependents of nouns and of verbs are confused both ways: 7 % of the words with `obl` get `nmod`, and as many the other way round. Of the frequent relations those loosely connected to the sentence are found worst: 39 % of `parataxis` and 52 % of `appos`.
 
 ## Custom model { #custom }
 

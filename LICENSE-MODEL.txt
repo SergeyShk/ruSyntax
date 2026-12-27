@@ -4,7 +4,8 @@ are made from the training and development parts of the Universal Dependencies t
 4.0 International License (CC BY-SA 4.0):
 
 - UD_Russian-Taiga (https://github.com/UniversalDependencies/UD_Russian-Taiga)
-  by Olga Lyashevskaya, Olga Rudina, Natalia Vlasova and Anna Zhuravleva:
+  by Olga Lyashevskaya, Olga Rudina, Natalia Vlasova and Anna Zhuravleva.
+  Reference on the source corpus:
 
     Shavrina, T., O. Shapovalova (2017). To the methodology of corpus construction for machine
     learning: "Taiga" syntax tree corpus and parser. Proceedings of the International Conference
@@ -14,7 +15,7 @@ are made from the training and development parts of the Universal Dependencies t
   annotated and converted by Google, by Ryan McDonald, Vitaly Nikolaev and
   Olga Lyashevskaya;
 - UD_Russian-Poetry (https://github.com/UniversalDependencies/UD_Russian-Poetry)
-  by Olga Lyashevskaya, Natalia Vlasova and Dmitri Sitchinava:
+  by Olga Lyashevskaya, Natalia Vlasova and Dmitri Sitchinava. Reference:
 
     Lyashevskaya, O., I. Afanasev, S. Rebrikov, Ya. Shishkina, E. Suleymanova, I. Trofimov, N. Vlasova
     (2023). Disambiguation in context in the Russian National Corpus: 20 years later. Proceedings of

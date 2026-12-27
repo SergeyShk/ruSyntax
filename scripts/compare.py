@@ -934,7 +934,7 @@ def tables(results: dict, english: bool = False) -> str:
         }
         speed_title = "Speed"
         speed_caption = (
-            "One thread, gold tokens of SynTagRus test, best of six runs without loading "
+            "One thread, gold tokens of SynTagRus test, best run without loading "
             "(ruSyntax - together with ruMorph tags); peak memory - RSS of the process"
         )
         speed_header = ["System", "words/s", "import and load, s", "memory, MB", "words measured"]
@@ -954,7 +954,7 @@ def tables(results: dict, english: bool = False) -> str:
         }
         speed_title = "Скорость"
         speed_caption = (
-            "Один поток, эталонные токены SynTagRus test, лучший из шести прогонов без загрузки "
+            "Один поток, эталонные токены SynTagRus test, лучший прогон без загрузки "
             "(у ruSyntax - вместе с тегами ruMorph); память - пик RSS процесса"
         )
         speed_header = ["Система", "слов/с", "импорт и загрузка, с", "память, МБ", "слов в замере"]

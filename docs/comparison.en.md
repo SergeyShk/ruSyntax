@@ -72,7 +72,7 @@ Parsing the gold tokens of SynTagRus test (157,706 words) in one thread, the bes
 | Stanza accurate | 404 | 4.32 | 4,496 |
 | Slovnet (Natasha) | 58,228 | 0.23 | 341 |
 
-Slovnet is faster, but picks heads without a tree, gives no morphology and is 6 to 31 points behind in LAS. Stanza accurate was measured on the first 20,006 words. The memory peak depends on the amount of text per call: every system except Stanza accurate got all of SynTagRus test in one call, so its peak is not comparable with the others. Measured on an Apple M3 Pro, Python 3.11, load average below 4.
+Slovnet is faster, but picks heads without a tree, gives no morphology and is 6 to 31 points behind in LAS. Stanza accurate was measured on the first 20,006 words. The memory peak depends on the amount of text per call: every system except Stanza accurate got all of SynTagRus test in one call, so its peak is not comparable with the others. Measured on an Apple M3 Pro, Python 3.11; every run started at a load average below 4.
 
 ## Reproducing { #reproduce }
 
