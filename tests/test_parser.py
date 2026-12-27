@@ -3,8 +3,11 @@ import os
 import pickle
 import re
 import shutil
+import signal
+import subprocess
 import sys
 import threading
+import time
 import weakref
 import zlib
 from pathlib import Path
@@ -247,6 +250,28 @@ def test_parse_errors(parser, args, error, message):
             ValueError,
             "'verb' у слова 1 предложения 1:",
         ),
+        (
+            [(WORDS, UPOS, FEATS), (WORDS[:2], ["NOUN", None], FEATS[:2])],
+            TypeError,
+            "upos: элемент 1 предложения 1 должен быть строкой, а не NoneType",
+        ),
+        (
+            [(WORDS, UPOS, FEATS), (WORDS[:2], UPOS[:2], [None, 0.5])],
+            TypeError,
+            "feats: элемент 1 предложения 1 должен быть строкой, словарем или None, а не float",
+        ),
+        (
+            [(WORDS[:1], UPOS[:1], [{"Number": 1}])],
+            TypeError,
+            "у слова 0 предложения 0 признаки и их значения",
+        ),
+        (
+            [(WORDS[:2], UPOS[:2], FEATS[:2], ["мама", 5])],
+            TypeError,
+            "lemmas: элемент 1 предложения 0 должен быть строкой или None, а не int",
+        ),
+        ([("Мама", ["NOUN"], ["_"])], TypeError, "words предложения 0: .*а не строка"),
+        ([(5, ["NOUN"], ["_"])], TypeError, "words предложения 0: .*а не int"),
     ],
 )
 def test_parse_many_errors(parser, sentences, error, message):
@@ -371,7 +396,7 @@ def test_annotate_bad_columns(parser):
     with pytest.raises(ValueError, match="неизвестная часть речи 'verb' у слова 1"):
         parser.annotate(document)
     document = FakeDocument([Sentence([0, 1, 2, 3])], upos=["NOUN", "_", "NOUN", "PUNCT"])
-    with pytest.raises(ValueError, match="нет частей речи"):
+    with pytest.raises(ValueError, match="у слова 1 нет части речи, а у других слов"):
         parser.annotate(document)
     document = FakeDocument([Sentence([0, 1, 2])], upos=["NOUN", "VERB", "NOUN"])
     with pytest.raises(ValueError, match="разной длины: form 4, lemma 4, upos 3, feats 4"):
@@ -486,6 +511,15 @@ def test_parse_text_with_own_tools(parser):
             self.calls += 1
             self.analyzer.annotate(document)
 
+    class Copying:
+        # annotate не меняет данный документ, а возвращает разобранный
+        def annotate(self, document):
+            annotated = Segmenter("ru").segment("Кот спит.")
+            Analyzer().annotate(annotated)
+            return annotated
+
+    document = parser.parse_text("Папа спал.", analyzer=Copying())
+    assert document.column("form")[0] == "Кот"
     analyzer = Recording()
     assert parser.parse_text(text, analyzer=analyzer).words[0].upos == "VERB"
     assert analyzer.calls == 1
@@ -504,8 +538,42 @@ def test_parse_text_with_own_tools(parser):
         def segment(self, text):
             return text
 
+        def annotate(self, document):
+            return "готово"
+
     with pytest.raises(TypeError, match="segment должен вернуть документ anySeg, а не str"):
         parser.parse_text(text, segmenter=Wrong())
+    with pytest.raises(
+        TypeError, match="annotate должен вернуть документ anySeg или None, а не str"
+    ):
+        parser.parse_text(text, analyzer=Wrong())
+
+
+def test_parse_text_makes_default_tools_once():
+    # В новом процессе: свой анализатор не дает создать анализатор по умолчанию, свой сегментатор -
+    # сегментатор; инструмент по умолчанию создается один раз и служит и следующим Parser
+    script = """
+import anyseg, rumorph
+from rusyntax import Parser
+text = "Кот спит."
+segmenter, analyzer = anyseg.Segmenter("ru"), rumorph.Analyzer()
+made = []
+Segmenter, Analyzer = anyseg.Segmenter, rumorph.Analyzer
+anyseg.Segmenter = lambda *args: made.append("segmenter") or Segmenter(*args)
+rumorph.Analyzer = lambda *args: made.append("analyzer") or Analyzer(*args)
+expected = Parser().parse_text(text, segmenter=segmenter, analyzer=analyzer).to_conllu()
+assert Parser().parse_text(text, analyzer=analyzer).to_conllu() == expected
+assert made == ["segmenter"], made
+assert Parser().parse_text(text, segmenter=segmenter).to_conllu() == expected
+assert made == ["segmenter", "analyzer"], made
+for _ in range(3):
+    assert Parser().parse_text(text).to_conllu() == expected
+assert made == ["segmenter", "analyzer"], made
+"""
+    run = subprocess.run(
+        [sys.executable, "-X", "utf8", "-c", script], capture_output=True, check=False
+    )
+    assert run.returncode == 0, run.stderr.decode()
 
 
 def test_model_from_path(tmp_path, parser):
@@ -651,6 +719,36 @@ def test_pickle_and_copy(tmp_path, parser):
     shutil.copyfile(MODEL, model)
     custom = pickle.loads(pickle.dumps(Parser(model)))
     assert custom.path == model
+    # Путь сохраняется строкой: Path из Python 3.13 более ранние версии не читают
+    assert custom.__reduce__() == (Parser, (str(model),))
+
+
+def test_model_file_is_read_once(tmp_path):
+    # Анализаторы одного неизменного файла делят модель, а последняя держится и без анализаторов
+    model = tmp_path / "model.bin"
+    shutil.copyfile(MODEL, model)
+    state = model.stat()
+    expected = Parser(model).parse(WORDS, UPOS, FEATS)
+    model.write_bytes(bytes(state.st_size))
+    os.utime(model, ns=(state.st_atime_ns, state.st_mtime_ns))
+    assert Parser(model).parse(WORDS, UPOS, FEATS) == expected
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="os.kill завершает процесс")
+def test_parse_many_is_interrupted(parser):
+    # Ctrl+C останавливает разбор между кусками предложений, задолго до конца
+    sentences = [(WORDS * 8, UPOS * 8, FEATS * 8)] * 20_000
+    timer = threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGINT))
+    # Оболочка запускает фоновые процессы с игнорируемым SIGINT
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        start = time.monotonic()
+        timer.start()
+        with pytest.raises(KeyboardInterrupt):
+            parser.parse_many(sentences)
+        assert time.monotonic() - start < 5
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 def test_threads(parser):
@@ -666,3 +764,55 @@ def test_threads(parser):
     for thread in threads:
         thread.join()
     assert len(results) == 400 and all(results)
+
+
+FORK_AT_FIRST_USE = """
+import os, pathlib, sys, threading, time, types  # pathlib: первый импорт сам держит замок
+import anyseg, rumorph, rusyntax
+
+parser = rusyntax.Parser()
+documents = [anyseg.Segmenter("ru").segment("Мама мыла раму.") for _ in range(51)]
+analyzer = rumorph.Analyzer()
+for document in documents:
+    analyzer.annotate(document)
+
+def parse():
+    feats = ["_", types.MappingProxyType({"A": "B"})]
+    parser.parse_many([(iter(["Спасибо", "!"]), ["INTJ", "PUNCT"], feats)])
+
+def annotate():
+    parser.annotate(documents.pop())
+
+work = globals()[sys.argv[1]]
+sys.setswitchinterval(1e-6)
+thread = threading.Thread(target=work)
+thread.start()
+children = []
+while thread.is_alive() and len(children) < 50:
+    pid = os.fork()
+    if pid == 0:
+        work()
+        os._exit(0)
+    children.append(pid)
+failed = 0
+deadline = time.monotonic() + 10
+while children and time.monotonic() < deadline:
+    for child in children[:]:
+        pid, status = os.waitpid(child, os.WNOHANG)
+        if pid:
+            children.remove(child)
+            failed += status != 0
+    time.sleep(0.001)
+for pid in children:
+    os.kill(pid, 9)
+sys.exit(f"зависло {len(children)}, упало {failed}" if children or failed else 0)
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="нет fork")
+@pytest.mark.parametrize("work", ["parse", "annotate"])
+def test_fork_while_a_thread_works_for_the_first_time(work):
+    # Созданное один раз в процессе создается заново только в новом процессе
+    command = [sys.executable, "-W", "ignore", "-c", FORK_AT_FIRST_USE, work]
+    for _ in range(5):
+        subprocess.run(command, check=True)

@@ -8,8 +8,8 @@ use std::time::SystemTime;
 
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyMapping, PyString, PyTuple};
-use pyo3::{IntoPyObjectExt, intern};
+use pyo3::types::{PyBool, PyDict, PyList, PyMapping, PyString, PyTuple};
+use pyo3::{IntoPyObjectExt, PyTypeInfo};
 
 /// Модель пакета: веса `data/ru-syntax.bin` (CC BY-SA 4.0, LICENSE-MODEL.txt) вшиты в модуль
 static MODEL: &[u8] = include_bytes!("../../../data/ru-syntax.bin");
@@ -118,7 +118,9 @@ fn model_path(path: &Bound<'_, PyAny>) -> PyResult<PathBuf> {
     let wrong = |value: &Bound<'_, PyAny>| {
         type_error("Путь к модели должен быть строкой или os.PathLike", value)
     };
-    let text = match (py.import(intern!(py, "os"))?).call_method1(intern!(py, "fspath"), (path,)) {
+    let text = match (py.import(PyString::intern(py, "os"))?)
+        .call_method1(PyString::intern(py, "fspath"), (path,))
+    {
         Ok(text) => text,
         Err(err) if err.is_instance_of::<PyTypeError>(py) => return Err(wrong(path)),
         Err(err) => return Err(err),
@@ -178,29 +180,39 @@ fn type_error(message: &str, value: &Bound<'_, PyAny>) -> PyErr {
     PyTypeError::new_err(format!("{message}, а не {name}"))
 }
 
-/// Значения элементов набора строк: `item(номер, элемент)`
+/// Значения элементов набора строк: `item(номер, элемент)`; `sentence` - номер предложения
+/// в `parse_many`
 fn collect<T>(
     value: &Bound<'_, PyAny>,
     what: &str,
+    sentence: Option<usize>,
     mut item: impl FnMut(usize, Bound<'_, PyAny>) -> PyResult<T>,
 ) -> PyResult<Vec<T>> {
     if value.is_instance_of::<PyString>() {
         return Err(PyTypeError::new_err(format!(
-            "{what}: ожидается набор строк, а не строка - передайте список"
+            "{what}{}: ожидается набор строк, а не строка - передайте список",
+            of_sentence(sentence)
         )));
     }
-    let items = value
-        .try_iter()
-        .map_err(|_| type_error(&format!("{what}: ожидается набор строк"), value))?;
+    let items = value.try_iter().map_err(|_| {
+        let of = of_sentence(sentence);
+        type_error(&format!("{what}{of}: ожидается набор строк"), value)
+    })?;
     (items.enumerate())
         .map(|(number, element)| item(number, element?))
         .collect()
 }
 
-fn string(item: &Bound<'_, PyAny>, what: &str, number: usize) -> PyResult<String> {
+fn string(
+    item: &Bound<'_, PyAny>,
+    what: &str,
+    number: usize,
+    sentence: Option<usize>,
+) -> PyResult<String> {
     let text = item.cast::<PyString>().map_err(|_| {
+        let of = of_sentence(sentence);
         type_error(
-            &format!("{what}: элемент {number} должен быть строкой"),
+            &format!("{what}: элемент {number}{of} должен быть строкой"),
             item,
         )
     })?;
@@ -208,22 +220,32 @@ fn string(item: &Bound<'_, PyAny>, what: &str, number: usize) -> PyResult<String
 }
 
 /// Строки набора; `none` - чем заменить `None` (если `None` допустим)
-fn strings(value: &Bound<'_, PyAny>, what: &str, none: Option<&str>) -> PyResult<Vec<String>> {
-    collect(value, what, |number, item| match none {
+fn strings(
+    value: &Bound<'_, PyAny>,
+    what: &str,
+    none: Option<&str>,
+    sentence: Option<usize>,
+) -> PyResult<Vec<String>> {
+    collect(value, what, sentence, |number, item| match none {
         Some(none) if item.is_none() => Ok(none.to_owned()),
-        _ => string(&item, what, number),
+        _ => string(&item, what, number, sentence),
     })
 }
 
 /// Леммы слов: строки или `None` - лемма неизвестна
-fn lemmas(value: &Bound<'_, PyAny>, what: &str) -> PyResult<Vec<Option<String>>> {
-    collect(value, what, |number, item| {
+fn lemmas(
+    value: &Bound<'_, PyAny>,
+    what: &str,
+    sentence: Option<usize>,
+) -> PyResult<Vec<Option<String>>> {
+    collect(value, what, sentence, |number, item| {
         if item.is_none() {
             return Ok(None);
         }
         let text = item.cast::<PyString>().map_err(|_| {
+            let of = of_sentence(sentence);
             type_error(
-                &format!("{what}: элемент {number} должен быть строкой или None"),
+                &format!("{what}: элемент {number}{of} должен быть строкой или None"),
                 &item,
             )
         })?;
@@ -233,17 +255,18 @@ fn lemmas(value: &Bound<'_, PyAny>, what: &str) -> PyResult<Vec<Option<String>>>
 
 /// Признаки слов в записи CoNLL-U: из строки, словаря «признак - значение» (как `feats` у ruMorph)
 /// или `None`
-fn feats(value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
-    collect(value, "feats", |number, item| {
+fn feats(value: &Bound<'_, PyAny>, sentence: Option<usize>) -> PyResult<Vec<String>> {
+    collect(value, "feats", sentence, |number, item| {
         if item.is_none() {
             return Ok("_".to_owned());
         }
         if item.is_instance_of::<PyString>() {
-            return string(&item, "feats", number);
+            return string(&item, "feats", number, sentence);
         }
         let Ok(mapping) = item.cast::<PyMapping>() else {
+            let of = of_sentence(sentence);
             return Err(type_error(
-                &format!("feats: элемент {number} должен быть строкой, словарем или None"),
+                &format!("feats: элемент {number}{of} должен быть строкой, словарем или None"),
                 &item,
             ));
         };
@@ -254,7 +277,8 @@ fn feats(value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
                 (Ok(name), Ok(value)) => pairs.push((lossy(name)?, lossy(value)?)),
                 _ => {
                     return Err(PyTypeError::new_err(format!(
-                        "feats: у слова {number} признаки и их значения должны быть строками"
+                        "feats: у слова {number}{} признаки и их значения должны быть строками",
+                        of_sentence(sentence)
                     )));
                 }
             }
@@ -309,9 +333,9 @@ fn sentence(
     lemmas: Option<&Bound<'_, PyAny>>,
     number: Option<usize>,
 ) -> PyResult<Sentence> {
-    let words = strings(words, "words", None)?;
-    let upos = strings(upos, "upos", None)?;
-    let feats = self::feats(feats)?;
+    let words = strings(words, "words", None, number)?;
+    let upos = strings(upos, "upos", None, number)?;
+    let feats = self::feats(feats, number)?;
     if upos.len() != words.len() || feats.len() != words.len() {
         return Err(PyValueError::new_err(format!(
             "У каждого слова{} должны быть часть речи и признаки: слов {}, частей речи {}, признаков {}",
@@ -323,7 +347,7 @@ fn sentence(
     }
     let lemmas = match lemmas.filter(|lemmas| !lemmas.is_none()) {
         None => vec![None; words.len()],
-        Some(lemmas) => self::lemmas(lemmas, "lemmas")?,
+        Some(lemmas) => self::lemmas(lemmas, "lemmas", number)?,
     };
     if lemmas.len() != words.len() {
         return Err(PyValueError::new_err(format!(
@@ -368,6 +392,21 @@ fn parse_all<'p>(
     Ok(out)
 }
 
+/// Объект - документ по протоколу anySeg
+fn is_document(value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let py = value.py();
+    for name in [
+        &PyString::intern(py, "column"),
+        &PyString::intern(py, "sentences"),
+        &PyString::intern(py, "set_columns"),
+    ] {
+        if !value.hasattr(name)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Синтаксический анализатор русского языка
 ///
 /// Описание:
@@ -408,23 +447,42 @@ struct Parser {
     key: Option<FileKey>,
     /// Типы связей модели строками Python: связь слова не создается заново
     relations: Vec<Py<PyString>>,
-    /// Сегментатор anySeg и анализатор ruMorph для parse_text: создаются при первом вызове
-    tools: OnceLock<(Py<PyAny>, Py<PyAny>)>,
+}
+
+/// Сегментатор anySeg для parse_text без своего, один на процесс
+static SEGMENTER: OnceLock<Py<PyAny>> = OnceLock::new();
+/// Анализатор ruMorph для parse_text без своего, один на процесс
+static ANALYZER: OnceLock<Py<PyAny>> = OnceLock::new();
+
+/// Объект из `cell`, а в первый раз - созданный `make`; создается он до занятия ячейки: при этом
+/// выполняется код Python
+fn kept<'py>(
+    py: Python<'py>,
+    cell: &OnceLock<Py<PyAny>>,
+    make: impl FnOnce() -> PyResult<Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if let Some(value) = cell.get() {
+        return Ok(value.bind(py).clone());
+    }
+    let value = make()?;
+    Ok(cell.get_or_init(|| value.unbind()).bind(py).clone())
+}
+
+/// Сегментатор parse_text по умолчанию
+fn default_segmenter(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    kept(py, &SEGMENTER, || {
+        py.import("anyseg")?.getattr("Segmenter")?.call1(("ru",))
+    })
+}
+
+/// Морфологический анализатор parse_text по умолчанию
+fn default_analyzer(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    kept(py, &ANALYZER, || {
+        py.import("rumorph")?.getattr("Analyzer")?.call0()
+    })
 }
 
 impl Parser {
-    fn tools<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
-        if let Some((segmenter, analyzer)) = self.tools.get() {
-            return Ok((segmenter.bind(py).clone(), analyzer.bind(py).clone()));
-        }
-        let segmenter = py.import("anyseg")?.getattr("Segmenter")?.call1(("ru",))?;
-        let analyzer = py.import("rumorph")?.getattr("Analyzer")?.call0()?;
-        let (segmenter, analyzer) = self
-            .tools
-            .get_or_init(|| (segmenter.unbind(), analyzer.unbind()));
-        Ok((segmenter.bind(py).clone(), analyzer.bind(py).clone()))
-    }
-
     /// Связи предложения для Python: вершина и тип связи, с `probs` - и их вероятности
     fn named<'py>(
         &self,
@@ -462,27 +520,31 @@ impl Parser {
                 "Ожидается документ anySeg, а не строка: текст разбирает parse_text",
             ));
         }
-        if !document.hasattr(intern!(py, "column"))?
-            || !document.hasattr(intern!(py, "set_columns"))?
+        if !document.hasattr(PyString::intern(py, "column"))?
+            || !document.hasattr(PyString::intern(py, "set_columns"))?
         {
             return Err(type_error(
                 "Ожидается документ anySeg или объект с column, sentences и set_columns",
                 document,
             ));
         }
-        let column = |name: &str| document.call_method1(intern!(py, "column"), (name,));
-        let forms = strings(&column("form")?, "form", None)?;
+        let column = |name: &str| document.call_method1(PyString::intern(py, "column"), (name,));
+        let forms = strings(&column("form")?, "form", None, None)?;
         // Столбец читается один раз: column может вернуть генератор
-        let upos = strings(&column("upos")?, "upos", Some(""))?;
-        if upos.iter().any(|tag| tag.is_empty() || tag == "_") {
-            return Err(PyValueError::new_err(
+        let upos = strings(&column("upos")?, "upos", Some(""), None)?;
+        let missing = |tag: &String| tag.is_empty() || tag == "_";
+        if let Some(at) = upos.iter().position(missing) {
+            return Err(PyValueError::new_err(if upos.iter().all(missing) {
                 "У слов документа нет частей речи: сначала разберите его морфологически, \
-                 например rumorph.Analyzer().annotate(document)",
-            ));
+                 например rumorph.Analyzer().annotate(document)"
+                    .to_owned()
+            } else {
+                format!("upos: у слова {at} нет части речи, а у других слов документа она есть")
+            }));
         }
         check_upos(&upos, None)?;
-        let feats = feats(&column("feats")?)?;
-        let lemmas = lemmas(&column("lemma")?, "lemma")?;
+        let feats = feats(&column("feats")?, None)?;
+        let lemmas = lemmas(&column("lemma")?, "lemma", None)?;
         if upos.len() != forms.len() || feats.len() != forms.len() || lemmas.len() != forms.len() {
             return Err(PyValueError::new_err(format!(
                 "Столбцы документа разной длины: form {}, lemma {}, upos {}, feats {}",
@@ -497,18 +559,18 @@ impl Parser {
             || PyValueError::new_err("предложения документа не идут подряд по всем его словам");
         let mut sentences = Vec::new();
         let mut next = 0;
-        let all = document.getattr(intern!(py, "sentences"))?;
+        let all = document.getattr(PyString::intern(py, "sentences"))?;
         let all = (all.try_iter())
             .map_err(|_| type_error("Предложения документа должны быть набором", &all))?;
         for sentence in all {
-            let words = sentence?.getattr(intern!(py, "words"))?;
+            let words = sentence?.getattr(PyString::intern(py, "words"))?;
             let words = words
                 .try_iter()
                 .map_err(|_| type_error("Слова предложения должны быть набором", &words))?;
             let (mut start, mut count) = (next, 0);
             for word in words {
                 if count == 0 {
-                    let index = word?.getattr(intern!(py, "index"))?;
+                    let index = word?.getattr(PyString::intern(py, "index"))?;
                     // Целое вне диапазона - номер за пределами документа, а не ошибка типа
                     start = match index.extract::<isize>() {
                         Ok(index) => usize::try_from(index).map_err(|_| unordered())?,
@@ -553,7 +615,7 @@ impl Parser {
         let columns = PyDict::new(py);
         columns.set_item("head", heads)?;
         columns.set_item("deprel", deprels)?;
-        document.call_method(intern!(py, "set_columns"), (), Some(&columns))?;
+        document.call_method(PyString::intern(py, "set_columns"), (), Some(&columns))?;
         probs.then(|| PyList::new(py, found)).transpose()
     }
 }
@@ -579,16 +641,22 @@ impl Parser {
             path,
             key,
             relations,
-            tools: OnceLock::new(),
         })
     }
 
-    /// Анализаторы равны, если модель из одного файла (или обе - модель пакета)
-    fn __eq__(&self, other: PyRef<'_, Self>) -> bool {
-        match (&self.key, &other.key) {
+    /// Анализаторы равны, если модель из одного файла (или обе - модель пакета). Тип проверяется здесь:
+    /// PyO3 создает на него ошибку, и первая из них занимает ячейку (см. `_rusyntax`)
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> Py<PyAny> {
+        let py = other.py();
+        let Ok(other) = other.cast::<Self>() else {
+            return py.NotImplemented();
+        };
+        let other = other.get();
+        let equal = match (&self.key, &other.key) {
             (Some(key), Some(other)) => key == other,
             _ => self.path == other.path,
-        }
+        };
+        PyBool::new(py, equal).to_owned().into_any().unbind()
     }
 
     fn __hash__(&self) -> u64 {
@@ -622,14 +690,20 @@ impl Parser {
         slf: &Bound<'py, Self>,
     ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyTuple>)> {
         let py = slf.py();
-        let args = PyTuple::new(py, [slf.get().path.clone().into_bound_py_any(py)?])?;
+        // Строка: Path из Python 3.13 более ранние версии не читают
+        let path = slf.get().path.as_deref().map(Path::as_os_str);
+        let args = PyTuple::new(py, [path.into_bound_py_any(py)?])?;
         Ok((slf.get_type().into_any(), args))
     }
 
     /// Абсолютный путь к файлу модели; None - модель пакета
     #[getter]
-    fn path(&self) -> Option<PathBuf> {
-        self.path.clone()
+    fn path<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let to_python = |path: &PathBuf| {
+            py.import("pathlib")?
+                .call_method1("Path", (path.as_os_str(),))
+        };
+        self.path.as_ref().map(to_python).transpose()
     }
 
     /// Типы связей, которые выдает модель
@@ -809,7 +883,7 @@ impl Parser {
     ///     >>> from anyseg import Segmenter
     ///     >>> from rumorph import Analyzer
     ///     >>> document = Segmenter("ru").segment("Мама мыла раму.")
-    ///     >>> Analyzer().annotate(document)
+    ///     >>> _ = Analyzer().annotate(document)
     ///     >>> Parser().annotate(document)
     ///     >>> [(word.form, word.head, word.deprel) for word in document.words]
     ///     [('Мама', 2, 'nsubj'), ('мыла', 0, 'root'), ('раму', 2, 'obj'), ('.', 2, 'punct')]
@@ -834,16 +908,17 @@ impl Parser {
     /// Описание:
     ///     Текст делится на предложения и слова сегментатором anySeg, слова получают лемму, часть
     ///     речи и признаки от ruMorph с контекстом, затем - вершину и тип связи (annotate).
-    ///     Сегментатор и анализатор по умолчанию создаются при первом вызове и дальше
-    ///     переиспользуются; свои - например, со своими сокращениями или словами - передаются
-    ///     параметрами
+    ///     Сегментатор и анализатор по умолчанию создаются один раз на процесс, при первом вызове
+    ///     без своих, и общие для всех анализаторов; свои - например, со своими сокращениями или
+    ///     словами - передаются параметрами
     ///
     /// Аргументы:
     ///     text (str): Текст
     ///     segmenter (anyseg.Segmenter | None): Сегментатор anySeg или объект с методом segment;
     ///         None - Segmenter("ru")
     ///     analyzer (rumorph.Analyzer | None): Морфологический анализатор ruMorph или объект
-    ///         с методом annotate; None - Analyzer()
+    ///         с методом annotate, который возвращает разобранный документ или None, если
+    ///         заполнил данный; None - Analyzer()
     ///     probs (bool): Вернуть и вероятности вершины и типа связи слов, как у annotate
     ///
     /// Вывод:
@@ -852,7 +927,8 @@ impl Parser {
     ///
     /// Исключения:
     ///     TypeError: Если текст не строка, у сегментатора нет segment, segment вернул не
-    ///         документ, у анализатора нет annotate или probs не bool
+    ///         документ, у анализатора нет annotate, annotate вернул не документ и не None или
+    ///         probs не bool
     ///     ValueError: Если анализатор не поставил словам части речи
     ///
     /// Пример использования:
@@ -896,26 +972,32 @@ impl Parser {
                 return Err(type_error(what, tool));
             }
         }
-        let (segmenter, analyzer) = match (segmenter, analyzer) {
-            (Some(segmenter), Some(analyzer)) => (segmenter, analyzer),
-            (segmenter, analyzer) => {
-                let (default_segmenter, default_analyzer) = self.tools(py)?;
-                (
-                    segmenter.unwrap_or(default_segmenter),
-                    analyzer.unwrap_or(default_analyzer),
-                )
-            }
+        let segmenter = match segmenter {
+            Some(segmenter) => segmenter,
+            None => default_segmenter(py)?,
         };
-        let document = segmenter.call_method1(intern!(py, "segment"), (text,))?;
-        for name in ["column", "sentences", "set_columns"] {
-            if !document.hasattr(name)? {
-                return Err(type_error(
-                    "segmenter: segment должен вернуть документ anySeg",
-                    &document,
-                ));
-            }
+        let analyzer = match analyzer {
+            Some(analyzer) => analyzer,
+            None => default_analyzer(py)?,
+        };
+        let document = segmenter.call_method1(PyString::intern(py, "segment"), (text,))?;
+        if !is_document(&document)? {
+            return Err(type_error(
+                "segmenter: segment должен вернуть документ anySeg",
+                &document,
+            ));
         }
-        analyzer.call_method1(intern!(py, "annotate"), (&document,))?;
+        let annotated = analyzer.call_method1(PyString::intern(py, "annotate"), (&document,))?;
+        let document = if annotated.is_none() {
+            document
+        } else if is_document(&annotated)? {
+            annotated
+        } else {
+            return Err(type_error(
+                "analyzer: annotate должен вернуть документ anySeg или None",
+                &annotated,
+            ));
+        };
         match self.annotate_document(py, &document, probs)? {
             Some(found) => (document, found).into_bound_py_any(py),
             None => Ok(document),
@@ -925,6 +1007,11 @@ impl Parser {
 
 #[pymodule(gil_used = false)]
 fn _rusyntax(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    // Функцию длины итератора и тип Mapping PyO3 хранит в ячейках, которые при первом обращении
+    // занимает без GIL: процесс, созданный fork в этот миг, ждал бы их вечно. Они берутся при импорте,
+    // а `intern!` и `PathBuf` в ответе методов, у которых такие же ячейки, здесь не используются
+    PyTuple::empty(m.py()).try_iter()?.size_hint();
+    PyMapping::type_object(m.py());
     m.add("__version__", package_version())?;
     m.add_class::<Parser>()?;
     Ok(())
