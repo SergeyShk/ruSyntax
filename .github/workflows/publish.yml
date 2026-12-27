@@ -53,9 +53,8 @@ jobs:
           fi
       # Версии без .devN зависят только от выпусков с PyPI
       - name: Check release dependencies
-        if: github.event_name == 'push' && !contains(github.ref_name, '.dev')
         run: |
-          if grep -nE '\.dev[0-9]|^\[tool\.uv\.sources' pyproject.toml; then
+          if [[ "$(uv version --short)" != *.dev* ]] && grep -nE '\.dev[0-9]|^\[tool\.uv\.sources' pyproject.toml; then
             echo "A release cannot depend on dev versions or on TestPyPI"
             exit 1
           fi

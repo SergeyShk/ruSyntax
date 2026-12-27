@@ -7,7 +7,6 @@ import ast
 import contextlib
 import inspect
 import io
-import math
 import re
 import shlex
 import subprocess
@@ -22,7 +21,8 @@ from rusyntax import Parser
 ROOT = Path(__file__).parents[1]
 DOCS = ROOT / "docs"
 READMES = [ROOT / "README.md", ROOT / "README.en.md"]
-PAGES = [path for path in sorted(DOCS.rglob("*.md")) if not path.name.endswith(".en.md")]
+ALL_PAGES = sorted(DOCS.rglob("*.md"))
+PAGES = [path for path in ALL_PAGES if not path.name.endswith(".en.md")]
 # Блок сигнатуры: ``` {.python .signature} с одним вызовом в одной строке
 SIGNATURE = re.compile(r"^``` \{\.python \.signature\}\n(\w+)\((.*)\)\n```$", re.MULTILINE)
 # Вкладки «Код» и «Результат»; пример, который не подошел под выражение, находит начало вкладки
@@ -35,7 +35,10 @@ EXAMPLES = re.compile(
 # Команда с текстом из echo или printf и блок ее вывода
 COMMAND = re.compile(r"^((?:echo|printf) [^\n]*\| rusyntax[^\n]*)$", re.MULTILINE)
 COMMANDS = re.compile(COMMAND.pattern + r"\n```\n\n```\n(.*?)\n```", re.MULTILINE | re.DOTALL)
-FRACTION = re.compile(r"\d+\.\d+")
+# Первая ячейка строк таблиц: параметр или свойство; ключи команды, короткий и длинный
+ROW = re.compile(r"^\| `(\w+)` \|", re.MULTILINE)
+OPTION_ROW = re.compile(r"^\| (?:`(-\w)`, )?`(--[\w-]+)` \|", re.MULTILINE)
+USAGE_OPTION = re.compile(r"^  (?:(-\w), |    )(--[\w-]+)", re.MULTILINE)
 # Класс и его методы
 TARGETS = {"Parser": Parser} | {
     name: value
@@ -79,12 +82,7 @@ def signature_text(target: object) -> str:
         if param.kind is param.KEYWORD_ONLY and not keyword_only:
             parts.append("*")
             keyword_only = True
-        if param.kind is param.VAR_POSITIONAL:
-            parts.append(f"*{param.name}")
-            keyword_only = True
-        elif param.kind is param.VAR_KEYWORD:
-            parts.append(f"**{param.name}")
-        elif param.default is param.empty:
+        if param.default is param.empty:
             parts.append(param.name)
         else:
             parts.append(f"{param.name}={param.default!r}")
@@ -96,32 +94,32 @@ def test_signatures_match_the_code():
     assert dict(written) == {name: signature_text(target) for name, target in TARGETS.items()}
 
 
-def rows(pattern: str, page: str) -> set[str]:
-    return set(re.findall(pattern, (DOCS / page).read_text(encoding="utf-8"), re.MULTILINE))
+@pytest.mark.parametrize("suffix", [".md", ".en.md"])
+def test_tables_match_the_code(suffix):
+    text = (DOCS / ("parser" + suffix)).read_text(encoding="utf-8")
+    head, *sections = re.split(r"^### ", text, flags=re.MULTILINE)
+    properties = {name for name, value in vars(Parser).items() if inspect.isdatadescriptor(value)}
+    assert set(ROW.findall(head)) == properties | set(inspect.signature(Parser).parameters)
+    # Параметры этих методов описаны в тексте
+    without_table = {"annotate", "parse_many"}
+    for section in sections:
+        ((name, _),) = SIGNATURE.findall(section)
+        _, *parameters = inspect.signature(TARGETS[name]).parameters
+        assert ROW.findall(section) == ([] if name in without_table else parameters), name
 
 
 @pytest.mark.parametrize("suffix", [".md", ".en.md"])
-def test_tables_match_the_code(suffix):
-    properties = {name for name, value in vars(Parser).items() if inspect.isdatadescriptor(value)}
-    parameters = {
-        name for value in TARGETS.values() for name in inspect.signature(value).parameters
-    }
-    written = rows(r"^\| `(\w+)` \|", "parser" + suffix)
-    assert properties <= written <= properties | parameters
+def test_options_match_the_command(suffix):
     command = [sys.executable, "-X", "utf8", "-m", "rusyntax", "--help"]
     usage = subprocess.run(command, capture_output=True, encoding="utf-8", check=True).stdout
-    options = set(re.findall(r"^  (?:-\w, |    )(--[\w-]+)", usage, re.MULTILINE))
-    assert rows(r"^\| (?:`-\w`, )?`(--[\w-]+)` \|", "cli" + suffix) == options
+    page = (DOCS / ("cli" + suffix)).read_text(encoding="utf-8")
+    assert set(OPTION_ROW.findall(page)) == set(USAGE_OPTION.findall(usage))
 
 
-def close(found: float | str, shown: float | str) -> bool:
-    """Последние цифры вероятностей зависят от процессора"""
-    return math.isclose(float(found), float(shown), rel_tol=0, abs_tol=1e-5)
-
-
-def same(found: str, shown: str) -> bool:
-    fractions = zip(FRACTION.findall(found), FRACTION.findall(shown), strict=False)
-    return FRACTION.split(found) == FRACTION.split(shown) and all(close(*p) for p in fractions)
+def pages_with(pattern: re.Pattern[str]):
+    pages = [page for page in ALL_PAGES if pattern.search(page.read_text(encoding="utf-8"))]
+    ids = [str(page.relative_to(DOCS)) for page in pages]
+    return pytest.mark.parametrize("page", pages, ids=ids)
 
 
 def run(code: str, namespace: dict) -> str:
@@ -133,23 +131,23 @@ def run(code: str, namespace: dict) -> str:
     return output.getvalue()
 
 
-@pytest.mark.parametrize("page", ["index.md", "index.en.md", "parser.md", "parser.en.md"])
+@pages_with(CODE_TAB)
 def test_examples(page):
-    text = (DOCS / page).read_text(encoding="utf-8")
+    text = page.read_text(encoding="utf-8")
     examples = EXAMPLES.findall(text)
-    assert 0 < len(examples) == len(CODE_TAB.findall(text))
+    assert len(examples) == len(CODE_TAB.findall(text))
     namespace: dict = {}
     for code, result in examples:
         found = run(textwrap.dedent(code), namespace)
         # Длинные результаты на странице перенесены
-        assert same("".join(found.split()), "".join(result.split())), (code, found)
+        assert "".join(found.split()) == "".join(result.split()), (code, found)
 
 
-@pytest.mark.parametrize("page", ["cli.md", "cli.en.md"])
+@pages_with(COMMAND)
 def test_commands(page):
-    text = (DOCS / page).read_text(encoding="utf-8")
+    text = page.read_text(encoding="utf-8")
     commands = COMMANDS.findall(text)
-    assert 0 < len(commands) == len(COMMAND.findall(text))
+    assert len(commands) == len(COMMAND.findall(text))
     for command, shown in commands:
         source, sentence, pipe, program, *args = shlex.split(command)
         assert (pipe, program) == ("|", "rusyntax"), command
