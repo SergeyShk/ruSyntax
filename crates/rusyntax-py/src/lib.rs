@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyMapping, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyList, PyMapping, PyString, PyTuple};
 
 /// Модель пакета: веса `data/ru-syntax.bin` (CC BY-SA 4.0, LICENSE-MODEL.txt) вшиты в модуль
 static MODEL: &[u8] = include_bytes!("../../../data/ru-syntax.bin");
@@ -650,12 +650,19 @@ impl Parser {
         })
     }
 
-    /// Анализаторы равны, если модель из одного файла (или обе - модель пакета)
-    fn __eq__(&self, other: PyRef<'_, Self>) -> bool {
-        match (&self.key, &other.key) {
+    /// Анализаторы равны, если модель из одного файла (или обе - модель пакета). Тип проверяется здесь:
+    /// PyO3 создает на него ошибку, и первая из них занимает ячейку (см. `_rusyntax`)
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> Py<PyAny> {
+        let py = other.py();
+        let Ok(other) = other.cast::<Self>() else {
+            return py.NotImplemented();
+        };
+        let other = other.get();
+        let equal = match (&self.key, &other.key) {
             (Some(key), Some(other)) => key == other,
             _ => self.path == other.path,
-        }
+        };
+        PyBool::new(py, equal).to_owned().into_any().unbind()
     }
 
     fn __hash__(&self) -> u64 {
