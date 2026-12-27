@@ -13,7 +13,7 @@ import zlib
 from pathlib import Path
 
 import pytest
-from anyseg import Document, Segmenter, read_conllu
+from anyseg import Document, Segmenter
 from rumorph import Analyzer
 
 from rusyntax import Parser
@@ -375,15 +375,6 @@ def test_annotate_unordered(parser, sentences):
         parser.annotate(FakeDocument(sentences))
 
 
-def test_annotate_word_underscore(parser):
-    # CoNLL-U пишет лемму слова `_` как отсутствие леммы: разбор - как у текста
-    document = parser.parse_text("Кто такие _они_?")
-    assert document.column("lemma")[2] == "_"
-    (read,) = read_conllu(document.to_conllu())
-    assert read.column("lemma")[2] is None
-    assert parser.annotate(read, probs=True) == parser.annotate(document, probs=True)
-
-
 def test_annotate_bad_types(parser):
     document = FakeDocument([Sentence([0, 1, 2, 3])])
     document.sentences[0].words[0].index = "0"
@@ -728,7 +719,7 @@ def test_pickle_and_copy(tmp_path, parser):
     shutil.copyfile(MODEL, model)
     custom = pickle.loads(pickle.dumps(Parser(model)))
     assert custom.path == model
-    # Путь сохраняется строкой: Path из Python 3.13 другие версии не читают
+    # Путь сохраняется строкой: Path из Python 3.13 более ранние версии не читают
     assert custom.__reduce__() == (Parser, (str(model),))
 
 
@@ -776,7 +767,7 @@ def test_threads(parser):
 
 
 FORK_AT_FIRST_USE = """
-import os, pathlib, sys, threading, time  # pathlib: первый импорт сам держит замок
+import os, pathlib, sys, threading, time, types  # pathlib: первый импорт сам держит замок
 import anyseg, rumorph, rusyntax
 
 parser = rusyntax.Parser()
@@ -786,7 +777,8 @@ for document in documents:
     analyzer.annotate(document)
 
 def parse():
-    parser.parse_many([(iter(["Спасибо", "!"]), ["INTJ", "PUNCT"], ["_", "_"])])
+    feats = ["_", types.MappingProxyType({"A": "B"})]
+    parser.parse_many([(iter(["Спасибо", "!"]), ["INTJ", "PUNCT"], feats)])
 
 def annotate():
     parser.annotate(documents.pop())

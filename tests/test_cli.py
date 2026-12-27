@@ -490,6 +490,7 @@ def test_output_file(tmp_path):
                 [sys.executable, "-m", "rusyntax", str(path)],
                 stdout=stdout,
                 stderr=subprocess.PIPE,
+                timeout=60,
                 check=False,
             )
         assert result.returncode == 1
