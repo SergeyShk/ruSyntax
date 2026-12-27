@@ -1,6 +1,6 @@
 # Comparison
 
-From raw text ruSyntax is the most accurate of the compared parsers on the Taiga, GSD and Poetry treebanks and on par with Stanza on PUD; on SynTagRus Stanza is ahead - its models are trained on SynTagRus, which ruSyntax has not seen ([model](model.md)). At the same time ruSyntax parses about 29 thousand words per second in one thread together with the ruMorph morphology - 2.8 times faster than spaCy, 26 times faster than Stanza and 70 times faster than Stanza with a transformer - and loads in 0.02 s.
+From raw text ruSyntax is the most accurate of the compared parsers on the Taiga, GSD and Poetry treebanks and on par with Stanza on PUD; on SynTagRus Stanza is ahead - its models are trained on SynTagRus, which ruSyntax has not seen ([model](model.md)). At the same time ruSyntax parses about 28 thousand words per second in one thread together with the ruMorph morphology - 2.8 times faster than spaCy, 26 times faster than Stanza and 69 times faster than Stanza with a transformer - and loads in 0.06 s.
 
 ## Quality { #quality }
 
@@ -59,18 +59,20 @@ Slovnet picks the head of every word separately and does not always give a tree:
 
 ## Speed { #speed }
 
-Parsing the gold tokens of SynTagRus test (157,706 words) in one thread, the best of two runs without loading; ruSyntax includes the ruMorph tags. Loading is the import and the creation of the parser with the parse of the first sentence; memory is the peak of the process.
+Parsing the gold tokens of SynTagRus test (157,706 words) in one thread, the best of six runs (two in each of three rounds over all the systems) without loading; ruSyntax includes the ruMorph tags. Loading is the import and the creation of the parser with the parse of the first sentence; memory is the peak of the process.
 
 | System | Words/s | Loading, s | Memory, MB |
 | :----- | ------: | ---------: | ---------: |
-| ruSyntax | 28,709 | **0.02** | **197** |
-| spaCy ru_core_news_sm | 10,326 | 1.40 | 1,008 |
-| UDPipe 1 | 6,272 | 1.85 | 458 |
-| Stanza | 1,110 | 2.66 | 6,178 |
-| Stanza accurate | 412 | 3.87 | 5,961 |
-| Slovnet (Natasha) | 57,704 | 0.21 | 362 |
+| ruSyntax | 27,897 | **0.06** | **198** |
+| spaCy ru_core_news_sm | 10,101 | 1.75 | 920 |
+| spaCy ru_core_news_md | 10,003 | 1.57 | 1,057 |
+| spaCy ru_core_news_lg | 10,083 | 1.72 | 1,639 |
+| UDPipe 1 | 6,177 | 1.86 | 422 |
+| Stanza | 1,091 | 2.96 | 5,324 |
+| Stanza accurate | 404 | 4.32 | 4,496 |
+| Slovnet (Natasha) | 58,228 | 0.23 | 341 |
 
-Slovnet is faster, but picks heads without a tree, gives no morphology and is 6 to 31 points behind in LAS. Stanza accurate was measured on the first 20,006 words. The memory peak depends on the amount of text per call: every system except Stanza accurate got all of SynTagRus test in one call, so its peak is not comparable with the others. Measured on an Apple M3 Pro, Python 3.11, load average about 3.
+Slovnet is faster, but picks heads without a tree, gives no morphology and is 6 to 31 points behind in LAS. Stanza accurate was measured on the first 20,006 words. The memory peak depends on the amount of text per call: every system except Stanza accurate got all of SynTagRus test in one call, so its peak is not comparable with the others. Measured on an Apple M3 Pro, Python 3.11, load average below 4.
 
 ## Reproducing { #reproduce }
 

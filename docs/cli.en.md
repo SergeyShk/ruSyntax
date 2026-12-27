@@ -4,7 +4,7 @@
 rusyntax [options] [file ...]
 ```
 
-The command parses text from files or the standard input and writes [CoNLL-U](https://universaldependencies.org/format.html): for every word, its lemma, part of speech and features, its head and its [Universal Dependencies](https://universaldependencies.org/) relation. It comes with the package (`pip install rusyntax`) and also runs as `python -m rusyntax`. The [anySeg](https://github.com/SergeyShk/anySeg) segmenter splits the text into sentences and words, and the [ruMorph](https://github.com/SergeyShk/ruMorph) morphological analyzer gives the lemmas, parts of speech and features - the ones installed with the package - so the result is that of [`parse_text`](parser.md#parse_text), and so is the speed: one thread, about 29 thousand words per second with the morphology ([Comparison](comparison.md)).
+The command parses text from files or the standard input and writes [CoNLL-U](https://universaldependencies.org/format.html): for every word, its lemma, part of speech and features, its head and its [Universal Dependencies](https://universaldependencies.org/) relation. It comes with the package (`pip install rusyntax`) and also runs as `python -m rusyntax`. The [anySeg](https://github.com/SergeyShk/anySeg) segmenter splits the text into sentences and words, and the [ruMorph](https://github.com/SergeyShk/ruMorph) morphological analyzer gives the lemmas, parts of speech and features - the ones installed with the package - so the result is that of [`parse_text`](parser.md#parse_text), and so is the speed: one thread, about 28 thousand words per second with the morphology ([Comparison](comparison.md)).
 
 ``` bash
 echo "Мама мыла раму." | rusyntax
