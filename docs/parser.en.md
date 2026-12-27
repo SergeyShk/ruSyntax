@@ -55,16 +55,16 @@ Read-only properties:
 parse_text(text, *, segmenter=None, analyzer=None, probs=False)
 ```
 
-Splits the text into sentences and words with the [anySeg](https://github.com/SergeyShk/anySeg) segmenter, gives the words the lemma, part of speech and features of the [ruMorph](https://github.com/SergeyShk/ruMorph) morphological analyzer in context and finds the head and relation of every word. Returns an anySeg document (`anyseg.Document`) with the columns `lemma`, `upos`, `feats`, `head` and `deprel`: its words, sentences and CoNLL-U output are described in the [anySeg documentation](https://sergeyshk.github.io/anySeg/document/). The default segmenter and analyzer are created on the first call and reused afterwards; your own - a segmenter with your abbreviations or an analyzer with your words, for example - are passed as parameters. The parser does not change the sentence boundaries of anySeg. With `probs=True` it returns a pair: the document and the [probabilities](#probs) of its words, as `annotate` gives them.
+Splits the text into sentences and words with the [anySeg](https://github.com/SergeyShk/anySeg) segmenter, gives the words the lemma, part of speech and features of the [ruMorph](https://github.com/SergeyShk/ruMorph) morphological analyzer in context and finds the head and relation of every word. Returns an anySeg document (`anyseg.Document`) with the columns `lemma`, `upos`, `feats`, `head` and `deprel`: its words, sentences and CoNLL-U output are described in the [anySeg documentation](https://sergeyshk.github.io/anySeg/document/). The default segmenter and analyzer are created on the first call and then shared by every `Parser` of the process; your own - a segmenter with your abbreviations or an analyzer with your words, for example - are passed as parameters. The parser does not change the sentence boundaries of anySeg. With `probs=True` it returns a pair: the document and the [probabilities](#probs) of its words, as `annotate` gives them.
 
 | Parameter | Type | Default | Description |
 | :-------- | :--- | :------ | :---------- |
 | `text` | `str` | | The text |
 | `segmenter` | `anyseg.Segmenter` | `None` | A segmenter or an object with the `segment` method; by default `Segmenter("ru")` |
-| `analyzer` | `rumorph.Analyzer` | `None` | A morphological analyzer or an object with the `annotate` method; by default `Analyzer()` |
+| `analyzer` | `rumorph.Analyzer` | `None` | A morphological analyzer or an object with the `annotate` method, which fills the document or returns a new one; by default `Analyzer()` |
 | `probs` | `bool` | `False` | Return the probabilities of the words too |
 
-Exceptions: `TypeError` - the text is not a string, the segmenter has no `segment` method, `segment` returned no document, the analyzer has no `annotate` method or `probs` is not a bool; `ValueError` - the analyzer gave the words no parts of speech.
+Exceptions: `TypeError` - the text is not a string, the segmenter has no `segment` method, `segment` returned no document, the analyzer has no `annotate` method, `annotate` returned neither a document nor `None`, or `probs` is not a bool; `ValueError` - the analyzer did not give every word a part of speech.
 
 === "Code"
 
