@@ -201,12 +201,10 @@ class Input:
 
     Описание:
         Байты читаются кусками и отдаются целыми строками, а строка длиннее куска - частями
-        по границам символов; чтение файла дает столько байт, сколько просят, как сам файл,
-        а чтение канала или терминала - то, что пришло. Неверные байты UTF-8 и NUL до первой
-        строки UTF-8 с не-ASCII символами значат другую кодировку файла (cp1251, UTF-16),
-        после - испорченную строку: ее неверные байты заменяются на U+FFFD. Перед каждым
-        чтением, которое может ждать ввода, вызывается waiting: результат уже разобранного
-        успевает уйти к читателю
+        по границам символов. Неверные байты UTF-8 и NUL до первой строки UTF-8 с не-ASCII
+        символами значат другую кодировку файла (cp1251, UTF-16), после - испорченную строку:
+        ее неверные байты заменяются на U+FFFD. Перед каждым чтением, которое может ждать
+        ввода, вызывается waiting: результат уже разобранного успевает уйти к читателю
 
     Аргументы:
         raw (_Raw): Файл, открытый на чтение в двоичном режиме без буфера
@@ -222,11 +220,6 @@ class Input:
         self._utf8 = False
         self._start = True
         self._end = False
-        # Последний кусок короче запрошенного: следующее чтение может ждать ввода
-        self._short = False
-        self._file = _regular(raw)
-        # Ошибка кодировки, до которой прочитанные байты еще не отданы
-        self._failed: EncodingError | None = None
         # Первая строка, в которой неверные байты заменены на U+FFFD
         self.invalid: int | None = None
 
@@ -244,20 +237,8 @@ class Input:
             EncodingError: Если вход не в UTF-8
             OSError: Если файл не читается
         """
-        while len(self._ready) < size and not self._end:
-            # Канал и терминал могут ждать остаток строки
-            if self._ready and (self._short or not self._file):
-                break
-            if self._failed is not None:
-                break
-            try:
-                self._fill()
-            except EncodingError as error:
-                if not self._ready:
-                    raise
-                self._failed = error
-        if not self._ready and self._failed is not None:
-            raise self._failed
+        while not self._ready and not self._end:
+            self._fill()
         ready, self._ready = self._ready[:size], self._ready[size:]
         return ready
 
@@ -270,7 +251,6 @@ class Input:
         if self._start and data.startswith((b"\xff\xfe", b"\xfe\xff")):
             raise EncodingError(1)
         self._start = self._start and not data
-        self._short = len(data) < CHUNK
         if not data:
             self._end = True
             chunk, self._rest = self._rest, b""
@@ -284,7 +264,7 @@ class Input:
                     return
                 cut = _boundary(data)
             chunk, self._rest = data[:cut], data[cut:]
-        self._ready += self._check(chunk)
+        self._ready = self._check(chunk)
 
     def _check(self, chunk: bytes) -> bytes:
         if self._utf8 or b"\0" not in chunk:
@@ -355,15 +335,6 @@ class Input:
             yield number, line
         if rest:
             yield number + 1, rest
-
-
-def _regular(raw: _Raw) -> bool:
-    """Вход - обычный файл или объект без дескриптора: его чтение не ждет"""
-    try:
-        mode = os.fstat(raw.fileno()).st_mode  # type: ignore[attr-defined]
-    except (AttributeError, OSError, ValueError):
-        return True
-    return stat.S_ISREG(mode)
 
 
 def _boundary(data: bytes) -> int:

@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::SystemTime;
 
-use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyOSError, PyOverflowError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyMapping, PyString, PyTuple};
+use pyo3::{IntoPyObjectExt, PyTypeInfo};
 
 /// Модель пакета: веса `data/ru-syntax.bin` (CC BY-SA 4.0, LICENSE-MODEL.txt) вшиты в модуль
 static MODEL: &[u8] = include_bytes!("../../../data/ru-syntax.bin");
@@ -544,13 +544,7 @@ impl Parser {
         }
         check_upos(&upos, None)?;
         let feats = feats(&column("feats")?, None)?;
-        let mut lemmas = lemmas(&column("lemma")?, "lemma", None)?;
-        // CoNLL-U пишет лемму слова `_` как отсутствие леммы
-        for (form, lemma) in forms.iter().zip(&mut lemmas) {
-            if form == "_" && lemma.is_none() {
-                *lemma = Some("_".to_owned());
-            }
-        }
+        let lemmas = lemmas(&column("lemma")?, "lemma", None)?;
         if upos.len() != forms.len() || feats.len() != forms.len() || lemmas.len() != forms.len() {
             return Err(PyValueError::new_err(format!(
                 "Столбцы документа разной длины: form {}, lemma {}, upos {}, feats {}",
@@ -696,7 +690,7 @@ impl Parser {
         slf: &Bound<'py, Self>,
     ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyTuple>)> {
         let py = slf.py();
-        // Строка: Path из Python 3.13 другие версии не читают
+        // Строка: Path из Python 3.13 более ранние версии не читают
         let path = slf.get().path.as_deref().map(Path::as_os_str);
         let args = PyTuple::new(py, [path.into_bound_py_any(py)?])?;
         Ok((slf.get_type().into_any(), args))
@@ -1013,10 +1007,11 @@ impl Parser {
 
 #[pymodule(gil_used = false)]
 fn _rusyntax(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    // Функцию длины итератора PyO3 хранит в ячейке, которую при первом обращении занимает без GIL:
-    // процесс, созданный fork в этот миг, ждал бы ее вечно. Она берется при импорте, а `intern!` и
-    // `PathBuf` в ответе методов, у которых такие же ячейки, здесь не используются
+    // Функцию длины итератора и тип Mapping PyO3 хранит в ячейках, которые при первом обращении
+    // занимает без GIL: процесс, созданный fork в этот миг, ждал бы их вечно. Они берутся при импорте,
+    // а `intern!` и `PathBuf` в ответе методов, у которых такие же ячейки, здесь не используются
     PyTuple::empty(m.py()).try_iter()?.size_hint();
+    PyMapping::type_object(m.py());
     m.add("__version__", package_version())?;
     m.add_class::<Parser>()?;
     Ok(())
