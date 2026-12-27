@@ -98,8 +98,10 @@ def test_signatures_match_the_code():
 def test_tables_match_the_code(suffix):
     text = (DOCS / ("parser" + suffix)).read_text(encoding="utf-8")
     head, *sections = re.split(r"^### ", text, flags=re.MULTILINE)
-    properties = {name for name, value in vars(Parser).items() if inspect.isdatadescriptor(value)}
-    assert set(ROW.findall(head)) == properties | set(inspect.signature(Parser).parameters)
+    properties = [name for name, value in vars(Parser).items() if inspect.isdatadescriptor(value)]
+    # `path` - и параметр, и свойство
+    expected = [*inspect.signature(Parser).parameters, *properties]
+    assert sorted(ROW.findall(head)) == sorted(expected)
     # Параметры этих методов описаны в тексте
     without_table = {"annotate", "parse_many"}
     for section in sections:
