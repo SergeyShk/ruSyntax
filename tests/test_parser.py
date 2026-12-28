@@ -143,7 +143,7 @@ def test_root_relation_only_at_root(parser):
 
 
 def test_long_sentence(parser):
-    # Предложение длиннее 1024 слов: вершина ищется в окне, время растет линейно
+    # Предложение длиннее 160 слов: вершина ищется в окне, время растет линейно
     words = (["мама", "мыла", "раму", "а", "папа", "читал", "газету"] * 600)[:4000]
     upos = ["NOUN", "VERB", "NOUN", "CCONJ", "NOUN", "VERB", "NOUN"] * 600
     relations = parser.parse(words, upos[:4000], [None] * 4000)

@@ -3,6 +3,8 @@
 //! Взяты из ruMorph 0.6.0 (`crates/rumorph/src/dictionary/context.rs`, тот же автор, MIT); добавлены скалярное
 //! произведение для оценки вершин и BiLSTM для нескольких предложений сразу.
 
+use std::ops::Range;
+
 /// Матрица f32 по строкам
 #[derive(Debug)]
 pub(crate) struct Matrix {
@@ -259,17 +261,28 @@ fn step(gates: &mut [f32], h: &mut [f32], c: &mut [f32]) {
     }
 }
 
+/// Токены, для которых вклад входа в ворота считается за раз: у длинного предложения он весь
+/// не хранится
+const BLOCK: usize = 256;
+
+/// Токены шагов `first..first + BLOCK` направления в предложении из `n`
+fn block(direction: usize, first: usize, n: usize) -> Range<usize> {
+    let last = (first + BLOCK).min(n);
+    if direction == 0 {
+        first..last
+    } else {
+        n - last..n - first
+    }
+}
+
 /// Двунаправленный слой для одного предложения из `n` векторов: выход - `n × d`, половины - прямое
 /// и обратное направления
 pub(crate) fn bilstm(layer: &[Lstm; 2], input: &[f32], n: usize, d: usize) -> Vec<f32> {
     let hidden = d / 2;
+    let din = input.len() / n;
     let mut output = vec![0.0f32; n * d];
-    // Вклад входа во все ворота считается сразу для всех токенов
-    let gates_input = layer.each_ref().map(|cell| {
-        let mut gates = vec![0.0f32; n * 4 * hidden];
-        cell.input.apply_all(input, &cell.bias, &mut gates);
-        gates
-    });
+    // Вклад входа в ворота - для блока каждого направления
+    let mut gates_input = [(); 2].map(|()| vec![0.0f32; n.min(BLOCK) * 4 * hidden]);
     let mut states = [(); 2].map(|()| (vec![0.0f32; hidden], vec![0.0f32; hidden]));
     let mut gates = [(); 2].map(|()| vec![0.0f32; 4 * hidden]);
     for t_step in 0..n {
@@ -279,9 +292,17 @@ pub(crate) fn bilstm(layer: &[Lstm; 2], input: &[f32], n: usize, d: usize) -> Ve
             } else {
                 n - 1 - t_step
             };
+            let tokens = block(direction, t_step / BLOCK * BLOCK, n);
+            if t_step % BLOCK == 0 {
+                let input = &input[tokens.start * din..tokens.end * din];
+                let cell = &layer[direction];
+                cell.input
+                    .apply_all(input, &cell.bias, &mut gates_input[direction]);
+            }
+            let at = (t - tokens.start) * 4 * hidden;
             let (h, c) = &mut states[direction];
             let gates = &mut gates[direction];
-            gates.copy_from_slice(&gates_input[direction][t * 4 * hidden..(t + 1) * 4 * hidden]);
+            gates.copy_from_slice(&gates_input[direction][at..at + 4 * hidden]);
             layer[direction].hidden.apply_add(h, gates);
             step(gates, h, c);
             output[t * d + direction * hidden..t * d + (direction + 1) * hidden].copy_from_slice(h);
@@ -305,16 +326,12 @@ pub(crate) fn bilstm_many(
     let longest = lens.iter().copied().max().unwrap_or(0);
     let mut outputs: Vec<Vec<f32>> = lens.iter().map(|&n| vec![0.0f32; n * d]).collect();
     let zero = vec![0.0f32; 4 * hidden];
+    // Вклад входа в ворота - для блока каждого предложения
+    let mut gates_input: Vec<Vec<f32>> = lens
+        .iter()
+        .map(|&n| vec![0.0f32; n.min(BLOCK) * 4 * hidden])
+        .collect();
     for (direction, cell) in layer.iter().enumerate() {
-        let gates_input: Vec<Vec<f32>> = inputs
-            .iter()
-            .zip(lens)
-            .map(|(input, &n)| {
-                let mut gates = vec![0.0f32; n * 4 * hidden];
-                cell.input.apply_all(input, &cell.bias, &mut gates);
-                gates
-            })
-            .collect();
         let mut h = vec![0.0f32; count * hidden];
         let mut c = vec![0.0f32; count * hidden];
         let mut sums = vec![0.0f32; count * 4 * hidden];
@@ -329,11 +346,15 @@ pub(crate) fn bilstm_many(
                 } else {
                     n - 1 - t_step
                 };
+                let tokens = block(direction, t_step / BLOCK * BLOCK, n);
+                if t_step % BLOCK == 0 {
+                    let din = inputs[s].len() / n;
+                    let input = &inputs[s][tokens.start * din..tokens.end * din];
+                    cell.input.apply_all(input, &cell.bias, &mut gates_input[s]);
+                }
+                let at = (t - tokens.start) * 4 * hidden;
                 let gates = &mut sums[s * 4 * hidden..(s + 1) * 4 * hidden];
-                for (gate, input) in gates
-                    .iter_mut()
-                    .zip(&gates_input[s][t * 4 * hidden..(t + 1) * 4 * hidden])
-                {
+                for (gate, input) in gates.iter_mut().zip(&gates_input[s][at..at + 4 * hidden]) {
                     *gate += input;
                 }
                 let (hs, cs) = (
@@ -347,4 +368,67 @@ pub(crate) fn bilstm_many(
         }
     }
     outputs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Матрица небольших чисел из простого генератора
+    fn matrix(rows: usize, cols: usize, seed: &mut u32) -> Matrix {
+        let data = (0..rows * cols)
+            .map(|_| {
+                *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (*seed >> 16) as f32 / 65536.0 - 0.5
+            })
+            .collect();
+        Matrix { rows, cols, data }
+    }
+
+    /// Слой по одному токену: вклад входа в ворота считается у каждого отдельно
+    fn by_token(layer: &[Lstm; 2], input: &[f32], din: usize, hidden: usize) -> Vec<f32> {
+        let n = input.len() / din;
+        let mut output = vec![0.0f32; n * 2 * hidden];
+        for (direction, cell) in layer.iter().enumerate() {
+            let (mut h, mut c) = (vec![0.0f32; hidden], vec![0.0f32; hidden]);
+            for t_step in 0..n {
+                let t = if direction == 0 {
+                    t_step
+                } else {
+                    n - 1 - t_step
+                };
+                let mut gates = vec![0.0f32; 4 * hidden];
+                let token = &input[t * din..(t + 1) * din];
+                cell.input.apply_all(token, &cell.bias, &mut gates);
+                cell.hidden.apply_add(&h, &mut gates);
+                step(&mut gates, &mut h, &mut c);
+                let at = t * 2 * hidden + direction * hidden;
+                output[at..at + hidden].copy_from_slice(&h);
+            }
+        }
+        output
+    }
+
+    #[test]
+    fn long_sentences_read_the_input_by_blocks() {
+        let (din, hidden) = (3, 4);
+        let mut seed = 1;
+        let layer = [(); 2].map(|()| Lstm {
+            input: Tiled::new(&matrix(4 * hidden, din, &mut seed)),
+            hidden: Tiled::new(&matrix(4 * hidden, hidden, &mut seed)),
+            bias: matrix(1, 4 * hidden, &mut seed).data,
+        });
+        // Длины около концов блоков
+        let lens = [2 * BLOCK + 88, BLOCK + 1, BLOCK, 5];
+        let inputs = lens.map(|n| matrix(n, din, &mut seed).data);
+        let expected: Vec<Vec<f32>> = (inputs.iter())
+            .map(|input| by_token(&layer, input, din, hidden))
+            .collect();
+        let one: Vec<Vec<f32>> = (inputs.iter().zip(lens))
+            .map(|(input, n)| bilstm(&layer, input, n, 2 * hidden))
+            .collect();
+        assert_eq!(one, expected);
+        let refs: Vec<&[f32]> = inputs.iter().map(Vec::as_slice).collect();
+        assert_eq!(bilstm_many(&layer, &refs, &lens, 2 * hidden), expected);
+    }
 }

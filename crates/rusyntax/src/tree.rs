@@ -7,15 +7,21 @@
 //! У предложений длиннее `FULL` слов вершина ищется среди `WINDOW` слов с каждой стороны и корня: время
 //! растет линейно, а не квадратично.
 
-/// Длина предложения, до которой строится полная матрица оценок и ищется дерево максимального веса
-pub(crate) const FULL: usize = 1024;
+/// Длина предложения, до которой ищется дерево максимального веса по полной матрице оценок.
+/// Длиннее - 14 предложений из 207 тысяч в train и dev UD
+pub(crate) const FULL: usize = 160;
 /// Сколько циклов стягивает Чу - Лю - Эдмондс (на dev UD больше 6 не бывает)
 const CONTRACTIONS: usize = 16;
 /// Сколько кандидатов в корень перебирается (на dev UD больше 2 не бывает)
 const CANDIDATES: usize = 8;
-/// Сколько слов с каждой стороны от зависимого - кандидаты в вершины у предложений длиннее `FULL` слов.
-/// В train UD дальше 64 слов - 0,04 % вершин; склейки предложений dev с окном разбираются точнее, чем без него
-pub(crate) const WINDOW: usize = 64;
+/// Сколько слов с каждой стороны - кандидаты в вершины у предложений длиннее `FULL` слов. Дальше в train
+/// и dev UD 0,3 % вершин; склейки предложений dev с этим окном точнее, чем с 64 словами и без окна
+pub(crate) const WINDOW: usize = 32;
+
+/// Предложение из `n` позиций, считая корень, длиннее `FULL` слов
+fn is_long(n: usize) -> bool {
+    n > FULL + 1
+}
 
 /// Оценка без NaN и бесконечностей: иначе сравнения ломают выбор лучшей вершины
 pub(crate) fn finite(value: f32) -> f32 {
@@ -29,7 +35,7 @@ pub(crate) fn finite(value: f32) -> f32 {
 /// Вершины позиций `0..n` (0 - корень, его вершина - 0) по оценке `score(зависимое, вершина)` и вероятность
 /// каждой вершины - softmax оценок кандидатов в вершины слова, как у обучения (у позиции корня - 1)
 pub(crate) fn heads(n: usize, score: &impl Fn(usize, usize) -> f32) -> (Vec<usize>, Vec<f32>) {
-    if n > FULL + 1 {
+    if is_long(n) {
         return long(n, score);
     }
     let mut s = vec![f32::NEG_INFINITY; n * n];
@@ -94,7 +100,7 @@ pub(crate) fn head_prob(
     head: usize,
     score: &impl Fn(usize, usize) -> f32,
 ) -> f32 {
-    let candidates: Vec<usize> = if n > FULL + 1 {
+    let candidates: Vec<usize> = if is_long(n) {
         let window = d.saturating_sub(WINDOW).max(1)..=(d + WINDOW).min(n - 1);
         let outside = (head != 0 && head.abs_diff(d) > WINDOW).then_some(head);
         std::iter::once(0).chain(window).chain(outside).collect()
@@ -479,7 +485,7 @@ mod tests {
 
     #[test]
     fn degenerate_sentence_is_bounded_and_stack_safe() {
-        // Пары соседей хотят друг друга: сотни 2-циклов, у потоков musl стек 128 КиБ
+        // Пары соседей хотят друг друга: 80 2-циклов, у потоков musl стек 128 КиБ
         let n = FULL + 1;
         let score = move |d: usize, h: usize| {
             if h != 0 && d.div_ceil(2) == h.div_ceil(2) {
@@ -574,6 +580,9 @@ mod tests {
         assert!(is_tree(&tree));
         assert!((2..=WINDOW + 1).all(|d| tree[d] == 1));
         assert!((WINDOW + 2..n).all(|d| tree[d].abs_diff(d) == 1));
+        // У `FULL` слов последнее еще видит первое
+        assert_eq!(heads(FULL + 1, &score).0[FULL], 1);
+        assert_eq!(heads(FULL + 2, &score).0[FULL + 1], FULL);
     }
 
     #[test]
