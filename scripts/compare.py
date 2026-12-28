@@ -38,7 +38,8 @@
     слов в секунду на эталонных токенах SynTagRus test без загрузки, лучший из двух прогонов
     (у ruSyntax - вместе с леммами и тегами ruMorph; у медленных систем - первые предложения, `SPEED_WORDS`),
     время импорта и загрузки (вместе с разбором первого предложения: часть систем загружается
-    при первом разборе), пик памяти процесса (RSS) и load average до и после замера.
+    при первом разборе), пик памяти процесса (RSS) и load average до и после замера. Замер ждет,
+    пока load average не опустится ниже `--max-load`, и повторяется `SPEED_ROUNDS` раз.
 
     Пишет в каталог данных results.json (прогон части систем, `--systems`, обновляет только их
     результаты), environment.json, таблицы tables.md и tables.en.md и разборы в pred/;
@@ -107,6 +108,13 @@ DATASETS = {
         "3d212abec2bc508fa56c0febbb62d50c094fc92136ebc17c0dcd5b1dcf99967a",
     ),
 }
+SPACY_URL = "https://github.com/explosion/spacy-models/releases/download/{0}/{0}-py3-none-any.whl"
+# Модели spaCy по системам
+SPACY_MODELS = {
+    "spacy-sm": "ru_core_news_sm-3.8.0",
+    "spacy-md": "ru_core_news_md-3.8.0",
+    "spacy-lg": "ru_core_news_lg-3.8.0",
+}
 # Файлы: адрес и SHA-256
 DOWNLOADS = {
     "conll18_ud_eval.py": (
@@ -114,9 +122,16 @@ DOWNLOADS = {
         "1072e02af00b1a56205b5e8216d51dee9b8944a104d80744afaccc78859fcb16",
     ),
     "ru_core_news_sm-3.8.0-py3-none-any.whl": (
-        "https://github.com/explosion/spacy-models/releases/download/ru_core_news_sm-3.8.0/"
-        "ru_core_news_sm-3.8.0-py3-none-any.whl",
+        SPACY_URL.format("ru_core_news_sm-3.8.0"),
         "69978d47b43e2c4f329bebdb155e8e9d3861bba1a58ba25551419dae7d7e07fc",
+    ),
+    "ru_core_news_md-3.8.0-py3-none-any.whl": (
+        SPACY_URL.format("ru_core_news_md-3.8.0"),
+        "43f456d40e4b70726874e01ce01fce32f50089ba98a2660292e9a6c63a06ebe9",
+    ),
+    "ru_core_news_lg-3.8.0-py3-none-any.whl": (
+        SPACY_URL.format("ru_core_news_lg-3.8.0"),
+        "90bd584be86772b647e1b15cdc62e09d3a7182284ee23da95e19c2bf71aa0189",
     ),
     "navec_news_v1_1B_250K_300d_100q.tar": (
         "https://storage.yandexcloud.net/natasha-navec/packs/navec_news_v1_1B_250K_300d_100q.tar",
@@ -157,9 +172,10 @@ STANZA_FILES = {
 # Трансформер Stanza default_accurate: репозиторий и коммит на Hugging Face
 BERT = ("DeepPavlov/rubert-base-cased", "4036cab694767a299f2b9e6492909664d9414229")
 STANZA_PROCESSORS = "tokenize,pos,lemma,depparse"
-SPACY_MODEL = "ru_core_news_sm-3.8.0"
 # Скорость медленных систем - на первых предложениях SynTagRus test, не меньше стольких слов
 SPEED_WORDS = {"stanza-accurate": 20_000}
+# Круги замера скорости: каждая система по разу в круге, в таблице - самый быстрый
+SPEED_ROUNDS = 3
 # Переменные числа потоков: задаются процессу замера скорости до запуска
 THREADS = {
     "OMP_NUM_THREADS": "1",
@@ -402,9 +418,10 @@ def tok_words(text: list[Sentence], arcs: Iterator[list[tuple[int, str]]]) -> li
     ]
 
 
-def spacy_model(data: Path) -> Path:
+def spacy_model(data: Path, name: str) -> Path:
     """Каталог модели spaCy в распакованном колесе"""
-    return data / "spacy" / SPACY_MODEL.rsplit("-", 1)[0] / SPACY_MODEL
+    model = SPACY_MODELS[name]
+    return data / "spacy" / model.rsplit("-", 1)[0] / model
 
 
 def stanza_ready(data: Path, package: str) -> bool:
@@ -428,8 +445,8 @@ def prepare(name: str, data: Path) -> None:
     Исключения:
         ValueError: Если контрольная сумма или коммит модели не совпадает
     """
-    if name == "spacy" and not (spacy_model(data) / "meta.json").exists():
-        wheel = fetch(f"{SPACY_MODEL}-py3-none-any.whl", data)
+    if name in SPACY_MODELS and not (spacy_model(data, name) / "meta.json").exists():
+        wheel = fetch(f"{SPACY_MODELS[name]}-py3-none-any.whl", data)
         with zipfile.ZipFile(wheel) as files:
             files.extractall(data / "spacy")
     if name in ("stanza", "stanza-accurate"):
@@ -449,12 +466,15 @@ def prepare(name: str, data: Path) -> None:
         if package == "default_accurate":
             from huggingface_hub import snapshot_download
 
-            # Без загрузок Stanza берет трансформер из кеша по ссылке main: снимок - main
             snapshot = snapshot_download(
-                BERT[0], allow_patterns=["*.json", "vocab.txt", "pytorch_model.bin"]
+                BERT[0],
+                revision=BERT[1],
+                allow_patterns=["*.json", "vocab.txt", "pytorch_model.bin"],
             )
-            if Path(snapshot).name != BERT[1]:
-                raise ValueError(f"{BERT[0]}: коммит {Path(snapshot).name}, ожидался {BERT[1]}")
+            # Без загрузок transformers берет модель из кеша по ссылке main
+            refs = Path(snapshot).parents[1] / "refs"
+            refs.mkdir(exist_ok=True)
+            (refs / "main").write_text(BERT[1], encoding="utf-8")
     if name == "slovnet":
         fetch("navec_news_v1_1B_250K_300d_100q.tar", data)
         fetch("slovnet_syntax_news_v1.tar", data)
@@ -510,12 +530,12 @@ def spacy_words(span) -> list[Word]:
     return [(t.text, head(t), "root" if t.dep_ == "ROOT" else t.dep_) for t in tokens]
 
 
-def spacy_system(data: Path, threads: int | None) -> System:
-    """spaCy ru_core_news_sm без ner: один Doc на эталонное предложение, сырой текст - nlp.pipe"""
+def spacy_system(data: Path, threads: int | None, name: str) -> System:
+    """spaCy без ner: один Doc на эталонное предложение, сырой текст - nlp.pipe"""
     import spacy
     from spacy.tokens import Doc
 
-    nlp = spacy.load(spacy_model(data), exclude=["ner"])
+    nlp = spacy.load(spacy_model(data, name), exclude=["ner"])
 
     def parse(text: list[Sentence]) -> object:
         docs = [
@@ -669,7 +689,7 @@ def udpipe_system(data: Path, threads: int | None) -> System:
 
 SYSTEMS: dict[str, Callable[[Path, int | None], System]] = {
     "rusyntax": rusyntax_system,
-    "spacy": spacy_system,
+    **{name: functools.partial(spacy_system, name=name) for name in SPACY_MODELS},
     "stanza": stanza_system,
     "stanza-accurate": stanza_accurate_system,
     "slovnet": slovnet_system,
@@ -677,7 +697,9 @@ SYSTEMS: dict[str, Callable[[Path, int | None], System]] = {
 }
 TITLES = {
     "rusyntax": "ruSyntax",
-    "spacy": "spaCy ru_core_news_sm",
+    "spacy-sm": "spaCy ru_core_news_sm",
+    "spacy-md": "spaCy ru_core_news_md",
+    "spacy-lg": "spaCy ru_core_news_lg",
     "stanza": "Stanza",
     "stanza-accurate": "Stanza accurate",
     "slovnet": "Slovnet (Natasha)",
@@ -685,7 +707,9 @@ TITLES = {
 }
 MODELS = {
     "rusyntax": "встроенная модель, теги ruMorph, сегментация anySeg",
-    "spacy": "ru_core_news_sm 3.8.0 без ner",
+    "spacy-sm": "ru_core_news_sm 3.8.0 без ner",
+    "spacy-md": "ru_core_news_md 3.8.0 без ner",
+    "spacy-lg": "ru_core_news_lg 3.8.0 без ner",
     "stanza": "default (SynTagRus, charlm), ресурсы 1.15.0",
     "stanza-accurate": f"default_accurate ({BERT[0]} {BERT[1][:7]}), ресурсы 1.15.0",
     "slovnet": "slovnet_syntax_news_v1, navec_news_v1_1B_250K_300d_100q; сырой текст - razdel",
@@ -693,7 +717,7 @@ MODELS = {
 }
 PACKAGES = {
     "rusyntax": ("rusyntax", "rumorph", "anyseg"),
-    "spacy": ("spacy", "thinc", "numpy", "pymorphy3"),
+    **dict.fromkeys(SPACY_MODELS, ("spacy", "thinc", "numpy", "pymorphy3")),
     "stanza": ("stanza", "torch", "numpy"),
     "stanza-accurate": ("stanza", "torch", "numpy", "transformers"),
     "slovnet": ("slovnet", "navec", "razdel", "numpy"),
@@ -828,13 +852,14 @@ def load_average() -> list[float] | None:
         return None
 
 
-def measure(name: str, data: Path) -> dict:
+def measure(name: str, data: Path, max_load: float) -> dict:
     """
-    Замер `speed_run` в отдельном процессе в один поток
+    Замер `speed_run` в отдельном процессе в один поток, когда load average за минуту ниже предела
 
     Аргументы:
         name (str): Имя системы
         data (Path): Каталог данных
+        max_load (float): Предел load average за минуту
 
     Вывод:
         dict: Слова, время в секундах, слов в секунду, память в МБ и load average
@@ -842,7 +867,9 @@ def measure(name: str, data: Path) -> dict:
     Исключения:
         RuntimeError: Если процесс замера упал
     """
-    before = load_average()
+    while (before := load_average()) and before[0] >= max_load:
+        print(f"load average {before[0]}: ожидание", file=sys.stderr, flush=True)
+        time.sleep(30)
     run = subprocess.run(
         [sys.executable, __file__, str(data), "--speed-run", name],
         capture_output=True,
@@ -854,6 +881,23 @@ def measure(name: str, data: Path) -> dict:
         raise RuntimeError(f"{name}: замер скорости упал\n{run.stderr[-3000:]}")
     result = json.loads(run.stdout.strip().splitlines()[-1])
     return result | {"threads": 1, "load_average": {"before": before, "after": load_average()}}
+
+
+def fastest(runs: list[dict]) -> dict:
+    """
+    Самый быстрый замер системы с самой короткой загрузкой из всех и скоростями остальных
+
+    Аргументы:
+        runs (list[dict]): Замеры системы
+
+    Вывод:
+        dict: Замер и `rounds` - слов в секунду каждого
+    """
+    best = max(runs, key=lambda run: run["words_per_second"])
+    return best | {
+        "load": min(run["load"] for run in runs),
+        "rounds": [run["words_per_second"] for run in runs],
+    }
 
 
 def number(value: float, digits: int, english: bool) -> str:
@@ -890,7 +934,7 @@ def tables(results: dict, english: bool = False) -> str:
         }
         speed_title = "Speed"
         speed_caption = (
-            "One thread, gold tokens of SynTagRus test, best of two runs without loading "
+            "One thread, gold tokens of SynTagRus test, best run without loading "
             "(ruSyntax - together with ruMorph tags); peak memory - RSS of the process"
         )
         speed_header = ["System", "words/s", "import and load, s", "memory, MB", "words measured"]
@@ -910,7 +954,7 @@ def tables(results: dict, english: bool = False) -> str:
         }
         speed_title = "Скорость"
         speed_caption = (
-            "Один поток, эталонные токены SynTagRus test, лучший из двух прогонов без загрузки "
+            "Один поток, эталонные токены SynTagRus test, лучший прогон без загрузки "
             "(у ruSyntax - вместе с тегами ruMorph); память - пик RSS процесса"
         )
         speed_header = ["Система", "слов/с", "импорт и загрузка, с", "память, МБ", "слов в замере"]
@@ -972,6 +1016,12 @@ def main() -> None:
         "--skip", choices=("quality", "speed"), help="не мерить качество или скорость"
     )
     parser.add_argument(
+        "--max-load",
+        type=float,
+        default=4.0,
+        help="load average за минуту, ниже которого мерится скорость (по умолчанию 4)",
+    )
+    parser.add_argument(
         "--report", action="store_true", help="таблицы из results.json без замеров"
     )
     parser.add_argument("--speed-run", metavar="SYSTEM", help=argparse.SUPPRESS)
@@ -1004,9 +1054,11 @@ def main() -> None:
         # Скорость - после качества, когда другие замеры не нагружают машину
         if args.skip != "speed":
             gold("SynTagRus", data)
-            for name in args.systems:
-                results.setdefault(name, {})["speed"] = measure(name, data)
-                speed = results[name]["speed"]
+            runs: dict[str, list[dict]] = {name: [] for name in args.systems}
+            for name in args.systems * SPEED_ROUNDS:
+                speed = measure(name, data, args.max_load)
+                runs[name].append(speed)
+                results.setdefault(name, {})["speed"] = fastest(runs[name])
                 print(
                     f"{TITLES[name]}: {speed['words_per_second']:,} слов/с, "
                     f"load average {speed['load_average']['before']}",

@@ -4,7 +4,7 @@
 rusyntax [параметры] [файл ...]
 ```
 
-Команда разбирает текст из файлов или стандартного ввода и пишет [CoNLL-U](https://universaldependencies.org/format.html): для каждого слова - лемму, часть речи и признаки, вершину и тип связи [Universal Dependencies](https://universaldependencies.org/). Она ставится вместе с пакетом (`pip install rusyntax`) и запускается и как `python -m rusyntax`. Текст делит на предложения и слова сегментатор [anySeg](https://github.com/SergeyShk/anySeg), леммы, части речи и признаки ставит морфологический анализатор [ruMorph](https://github.com/SergeyShk/ruMorph) - те, что установлены вместе с пакетом, - поэтому результат тот же, что у [`parse_text`](parser.md#parse_text), и скорость та же: один поток, около 29 тыс. слов в секунду вместе с морфологией ([Сравнение](performance.md)).
+Команда разбирает текст из файлов или стандартного ввода и пишет [CoNLL-U](https://universaldependencies.org/format.html): для каждого слова - лемму, часть речи и признаки, вершину и тип связи [Universal Dependencies](https://universaldependencies.org/). Она ставится вместе с пакетом (`pip install rusyntax`) и запускается и как `python -m rusyntax`. Текст делит на предложения и слова сегментатор [anySeg](https://github.com/SergeyShk/anySeg), леммы, части речи и признаки ставит морфологический анализатор [ruMorph](https://github.com/SergeyShk/ruMorph) - те, что установлены вместе с пакетом, - поэтому результат тот же, что у [`parse_text`](parser.md#parse_text), и скорость та же: один поток, около 28 тыс. слов в секунду вместе с морфологией ([Сравнение](comparison.md)).
 
 ``` bash
 echo "Мама мыла раму." | rusyntax

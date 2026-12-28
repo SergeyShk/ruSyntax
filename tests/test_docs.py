@@ -35,8 +35,11 @@ EXAMPLES = re.compile(
 # Команда с текстом из echo или printf и блок ее вывода
 COMMAND = re.compile(r"^((?:echo|printf) [^\n]*\| rusyntax[^\n]*)$", re.MULTILINE)
 COMMANDS = re.compile(COMMAND.pattern + r"\n```\n\n```\n(.*?)\n```", re.MULTILINE | re.DOTALL)
-# Первая ячейка строк таблиц: параметр или свойство; ключи команды, короткий и длинный
-ROW = re.compile(r"^\| `(\w+)` \|", re.MULTILINE)
+# Строки таблиц: свойство; параметр с умолчанием, «-» у обязательного; ключ команды.
+# Черта внутри ячейки экранирована
+CELL = r" (?:[^|\\]|\\.)+ "
+PROPERTY_ROW = re.compile(rf"^\| `(\w+)` \|{CELL}\|{CELL}\|$", re.MULTILINE)
+PARAMETER_ROW = re.compile(rf"^\| `(\w+)` \|{CELL}\| (?:-|`([^`|]+)`) \|{CELL}\|$", re.MULTILINE)
 OPTION_ROW = re.compile(r"^\| (?:`(-\w)`, )?`(--[\w-]+)` \|", re.MULTILINE)
 USAGE_OPTION = re.compile(r"^  (?:(-\w), |    )(--[\w-]+)", re.MULTILINE)
 # Класс и его методы
@@ -94,20 +97,27 @@ def test_signatures_match_the_code():
     assert dict(written) == {name: signature_text(target) for name, target in TARGETS.items()}
 
 
+def parameter_rows(target: object) -> list[tuple[str, str]]:
+    return [
+        (name, "" if param.default is param.empty else repr(param.default))
+        for name, param in inspect.signature(target).parameters.items()
+        if name != "self"
+    ]
+
+
 @pytest.mark.parametrize("suffix", [".md", ".en.md"])
 def test_tables_match_the_code(suffix):
     text = (DOCS / ("parser" + suffix)).read_text(encoding="utf-8")
     head, *sections = re.split(r"^### ", text, flags=re.MULTILINE)
-    properties = [name for name, value in vars(Parser).items() if inspect.isdatadescriptor(value)]
-    # `path` - и параметр, и свойство
-    expected = [*inspect.signature(Parser).parameters, *properties]
-    assert sorted(ROW.findall(head)) == sorted(expected)
+    properties = {name for name, value in vars(Parser).items() if inspect.isdatadescriptor(value)}
+    assert set(PROPERTY_ROW.findall(head)) == properties
+    assert PARAMETER_ROW.findall(head) == parameter_rows(Parser)
     # Параметры этих методов описаны в тексте
     without_table = {"annotate", "parse_many"}
     for section in sections:
         ((name, _),) = SIGNATURE.findall(section)
-        _, *parameters = inspect.signature(TARGETS[name]).parameters
-        assert ROW.findall(section) == ([] if name in without_table else parameters), name
+        expected = [] if name in without_table else parameter_rows(TARGETS[name])
+        assert PARAMETER_ROW.findall(section) == expected, name
 
 
 @pytest.mark.parametrize("suffix", [".md", ".en.md"])
@@ -120,6 +130,7 @@ def test_options_match_the_command(suffix):
 
 def pages_with(pattern: re.Pattern[str]):
     pages = [page for page in ALL_PAGES if pattern.search(page.read_text(encoding="utf-8"))]
+    assert pages, pattern.pattern
     ids = [str(page.relative_to(DOCS)) for page in pages]
     return pytest.mark.parametrize("page", pages, ids=ids)
 

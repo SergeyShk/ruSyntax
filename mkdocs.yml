@@ -8,7 +8,7 @@ nav:
       - О проекте: index.md
       - Установка: installation.md
       - Модель: model.md
-      - Сравнение: performance.md
+      - Сравнение: comparison.md
       - Авторы: authors.md
     - Анализатор: parser.md
     - Команда rusyntax: cli.md
@@ -50,6 +50,14 @@ plugins:
       lang:
         - ru
         - en
+  # Карточки ссылок; локально выключены - им нужна системная библиотека cairo
+  - social:
+      enabled: !ENV [CI, false]
+      cards_layout_options:
+        background_color: "#ffffff"
+        color: "#1976d2"
+        logo: docs/img/favicon.png
+        font_family: Source Sans 3
   - i18n:
       docs_structure: suffix
       fallback_to_default: true
